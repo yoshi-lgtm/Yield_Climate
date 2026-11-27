@@ -39,11 +39,11 @@ suppressMessages({ library(fixest); library(data.table) })
 pk <- function(x) x[file.exists(x)][1]
 PANEL <- pk(c("research/model/kanto_panel_2000_2023.csv",
               "Yield_Climate/research/model/kanto_panel_2000_2023.csv"))
-CEN <- pk(c("results/city_centroids.csv", "Yield_Climate/results/city_centroids.csv"))
 CD  <- pk(c("results/city_coastdist.csv", "Yield_Climate/results/city_coastdist.csv"))
 FR  <- pk(c("results/city_forest.csv",    "Yield_Climate/results/city_forest.csv"))
-stopifnot(!is.na(PANEL), !is.na(CEN), !is.na(CD), !is.na(FR))
+stopifnot(!is.na(PANEL), !is.na(CD), !is.na(FR))
 OUT <- file.path(dirname(PANEL), "output")
+stopifnot(dir.exists(OUT))
 CLIM <- file.path(OUT, "t24_clim_heat.csv")
 if (!file.exists(CLIM))
   stop("先に python research/model/t24_build_clim_window.py を実行すること: ", CLIM)
@@ -58,10 +58,8 @@ sv <- function(x, nm) { p <- file.path(OUT, paste0(nm, ".csv")); fwrite(x, p, bo
 d <- fread(PANEL, encoding = "UTF-8")
 d <- merge(d, fread(CD, encoding = "UTF-8")[, .(city_id, coast = coast_km)], by = "city_id")
 d <- merge(d, fread(FR, encoding = "UTF-8")[, .(city_id, forest = forest_nbr)], by = "city_id")
-cl <- fread(CLIM, encoding = "UTF-8")[, .(city_id, year, clim_HD35, T_pre,
-                                          clim_win_start, sd_pl = NA_real_)]
-d <- merge(d, cl[, .(city_id, year, clim_HD35, T_pre, clim_win_start)],
-           by = c("city_id", "year"), all.x = TRUE)
+cl <- fread(CLIM, encoding = "UTF-8")[, .(city_id, year, clim_HD35, T_pre, clim_win_start)]
+d <- merge(d, cl, by = c("city_id", "year"), all.x = TRUE)
 
 cs <- unique(d[, .(city_id, coast, forest)])
 for (v in c("coast", "forest")) {
@@ -73,32 +71,55 @@ cat(sprintf("パネル %d行 / %d市町村\n", nrow(d), uniqueN(d$city_id)))
 # =============================================================================
 # 第1段: 置き場所の決まり方が consol30 で違うか（pi2）
 # =============================================================================
-cat("\n", strrep("=", 78), "\n第1段: heading_doy ~ T_pre + T_pre x consol30\n",
+cat("\n", strrep("=", 78), "\n第1段: 窓の置き場所の気温反応は consol30 で違うか（pi2）\n",
     strrep("=", 78), "\n", sep = "")
-cat("【解釈】heading_doy は都県レベルの移植日・GDD閾値から構築されるので、\n",
-    "市町村固有の入力はその市町村の気温経路だけである。したがって pi2 は\n",
-    "「気温→窓の置き場所の機械的な写像が consol30 で違うか」を見ており、\n",
-    "**農家の作期調整という行動チャネルはこのデータでは検定できない**。\n", sep = "")
+cat("【結果変数の選び方。2026年11月27日の code-review を受けて立て直した】\n",
+    "パネルの heading_doy は**アンカー済み**の系列である：\n",
+    "  heading_doy = heading_gdd + offset   （09phenology_anchored.py:69）\n",
+    "offset は作物統計の実測出穂期と GDD 都県平均の差で、**都県×年**の量\n",
+    "（ユニーク値1、範囲 -6.99〜+6.12、都県内sd 1.75〜2.22日）。市町村内の\n",
+    "出穂日の年次sd 3.62日に対して小さくない。transplant_doy と gdd_threshold\n",
+    "も都県×年である。したがって city + year FE では offset が吸収されず、\n",
+    "しかも T_pre と相関するので pi1・pi2 の双方が歪む。\n\n",
+    "そこで**機械的な写像を直接見る**：\n",
+    "  本命 (A) 結果変数を heading_gdd（アンカー前。純粋に気温経路の関数）\n",
+    "  確認 (B) heading_doy のまま、FE を city + 都県^年 にして offset を吸収\n",
+    "どちらも「気温→窓の置き場所の**機械的な**写像が consol30 で違うか」を見る。\n",
+    "**農家の作期調整という行動チャネルはこのデータでは検定できない**\n",
+    "（市町村固有の入力はその市町村の気温経路だけだから）。\n\n",
+    "地理の修飾も**最初から入れる**。consol30 は forest_nbr と -0.334 で相関し、\n",
+    "T_pre x forest は有意なので、落とすと pi2 に脱落変数バイアスが乗る。\n", sep = "")
 
-hv <- c("heading_doy", "T_pre", "consol30", "coast", "forest", "city_id", "year")
+hv <- c("heading_doy", "heading_gdd", "T_pre", "consol30", "coast", "forest",
+        "city_id", "year", "prefecture")
 h <- d[complete.cases(d[, ..hv])]
 h[, `:=`(TxC = T_pre * consol30, TxG = T_pre * coast, TxF = T_pre * forest)]
-cat(sprintf("\n第1段の標本: %d行 / %d市町村 / %d年\n",
-            nrow(h), uniqueN(h$city_id), uniqueN(h$year)))
+cs2 <- unique(h[, .(city_id, consol30, forest)])
+cat(sprintf("\n第1段の標本: %d行 / %d市町村 / %d年。cor(consol30, forest) = %+.3f\n",
+            nrow(h), uniqueN(h$city_id), uniqueN(h$year),
+            cor(cs2$consol30, cs2$forest)))
 
 e1 <- function(f) feols(as.formula(f), h, cluster = ~city_id,
                         ssc = ssc(K.fixef = "full"), warn = FALSE, notes = FALSE)
 specs <- list(
-  "(1) T_pre のみ"                       = "heading_doy ~ T_pre | city_id + year",
-  "(2) ＋ T_pre x consol30"              = "heading_doy ~ T_pre + TxC | city_id + year",
-  "(3) ＋ 地理の修飾も入れる"            = "heading_doy ~ T_pre + TxC + TxG + TxF | city_id + year",
-  "(4) 年FEなし（時系列の反応を見る）"   = "heading_doy ~ T_pre + TxC | city_id"
+  "(A1) heading_gdd ~ T_pre              | city+year" =
+    "heading_gdd ~ T_pre | city_id + year",
+  "(A2) heading_gdd ＋整備率              | city+year" =
+    "heading_gdd ~ T_pre + TxC | city_id + year",
+  "(A3) heading_gdd ＋整備率＋地理【本命】| city+year" =
+    "heading_gdd ~ T_pre + TxC + TxG + TxF | city_id + year",
+  "(B)  heading_doy ＋整備率＋地理        | city+都県^年" =
+    "heading_doy ~ T_pre + TxC + TxG + TxF | city_id + prefecture^year",
+  "(C)  【撤回】heading_doy ＋整備率      | city+year" =
+    "heading_doy ~ T_pre + TxC | city_id + year",
+  "(D)  【撤回】heading_doy ＋整備率＋地理| city+year" =
+    "heading_doy ~ T_pre + TxC + TxG + TxF | city_id + year"
 )
 rows <- list()
 for (nm in names(specs)) {
   m <- e1(specs[[nm]]); ct <- coeftable(m)
   cat(sprintf("\n[%s]  within R2 = %.3f\n", nm, fitstat(m, "wr2")$wr2))
-  print(round(ct, 5))
+  print(round(ct[, 1:4, drop = FALSE], 4))
   for (v in rownames(ct))
     rows[[length(rows) + 1]] <- data.table(spec = nm, term = v, est = ct[v, 1],
                                            se = ct[v, 2], t = ct[v, 3], p = ct[v, 4])
@@ -106,14 +127,36 @@ for (nm in names(specs)) {
 pi2 <- rbindlist(rows)
 sv(pi2, "t24_pi2")
 
-m2 <- e1(specs[[2]]); c2 <- coeftable(m2)
+# 等価性は**区間**で言う（点推定で「ゼロ」と言わない。§5.3.2 の規律）
 sdc <- sd(unique(h[, .(city_id, consol30)])$consol30)
-cat(sprintf(paste0("\n【第1段の読み】pi1 = %+0.3f 日/℃（t %.2f）。",
-                   "pi2 = %+0.4f 日/℃/（整備率1単位）（t %.2f, p %.3f）。\n"),
-            c2["T_pre", 1], c2["T_pre", 3], c2["TxC", 1], c2["TxC", 3], c2["TxC", 4]))
-cat(sprintf("  整備率の1標本sd（%.3f）あたりに直すと %+0.3f 日/℃。\n",
-            sdc, c2["TxC", 1] * sdc))
-cat(sprintf("  pi1 に対する比は %.1f%%。\n", 100 * abs(c2["TxC", 1] * sdc / c2["T_pre", 1])))
+cat(sprintf("\n整備率の1標本sd = %.4f\n", sdc))
+cat("\n=== pi2 を「整備率1sd あたりの日/℃」と「|pi1| に対する比」で、区間で出す ===\n")
+bnd <- rbindlist(lapply(names(specs), function(nm) {
+  ct <- coeftable(e1(specs[[nm]]))
+  if (!"TxC" %in% rownames(ct)) return(NULL)
+  p1 <- ct["T_pre", 1]; b <- ct["TxC", 1] * sdc; s <- ct["TxC", 2] * sdc
+  data.table(spec = nm, pi1 = p1, pi2_sd = b, se_sd = s,
+             t = ct["TxC", 3], p = ct["TxC", 4],
+             lo = b - 1.96 * s, hi = b + 1.96 * s,
+             絶対値上限の対pi1 = max(abs(b - 1.96 * s), abs(b + 1.96 * s)) / abs(p1))
+}))
+print(bnd[, .(spec, pi1 = round(pi1, 3), pi2_sd = round(pi2_sd, 4),
+              t = round(t, 2), p = round(p, 3),
+              CI95 = sprintf("[%+.3f, %+.3f]", lo, hi),
+              上限の対pi1 = sprintf("%.1f%%", 100 * 絶対値上限の対pi1))],
+      row.names = FALSE)
+sv(bnd, "t24_pi2_bounds")
+
+bA <- bnd[spec %like% "^\\(A3\\)"]; bB <- bnd[spec %like% "^\\(B\\)"]
+cat(sprintf(paste0("\n【第1段の読み】本命 (A3) で pi1 = %+0.3f 日/℃、",
+                   "pi2 = %+0.4f 日/℃（整備率1sd あたり、t %.2f, p %.3f）。\n",
+                   "  95%%CI は [%+0.3f, %+0.3f]、絶対値の上限は |pi1| の **%.1f%%**。\n",
+                   "  確認 (B) でも pi2 = %+0.4f（t %.2f）、上限は |pi1| の %.1f%%。\n",
+                   "  → **点推定でゼロと言わず、「|pi1| の %.0f%% 以内」という上界で書く。**\n"),
+            bA$pi1, bA$pi2_sd, bA$t, bA$p, bA$lo, bA$hi,
+            100 * bA$絶対値上限の対pi1, bB$pi2_sd, bB$t,
+            100 * bB$絶対値上限の対pi1,
+            100 * max(bA$絶対値上限の対pi1, bB$絶対値上限の対pi1)))
 
 # =============================================================================
 # 第2段: 曝露の変種ごとに本番 R3 を回して4項分解を比べる
@@ -173,7 +216,7 @@ run_variant <- function(HEAT, label, common = FALSE) {
   # 主項・汚染項の SE（重みは推定誤差を持たないので同一 VCV の二次形式）
   V <- vcov(ms)
   qse <- function(id, w) { a <- numeric(nrow(V)); a[id] <- w; sqrt(drop(t(a) %*% V %*% a)) }
-  i2010 <- which(keys == "2010")
+  i2010 <- which(keys == "2010"); stopifnot(length(i2010) == 1)
 
   list(
     row = data.table(
@@ -187,7 +230,7 @@ run_variant <- function(HEAT, label, common = FALSE) {
       誤差 = err,
       omega_2010 = wD[i2010], 寄与_2010 = wD[i2010] * cf[idD][i2010] / dpool,
       delta_2010 = cf[idD][i2010],
-      負の重み = sum(wD < 0), 重み合計 = sum(wD)),
+      負の重み = sum(wD < 0), 水準数 = K, 重み合計 = sum(wD)),
     omega = data.table(変種 = label, year = as.integer(keys), w_D = wD,
                        delta_t = cf[idD], 寄与 = wD * cf[idD] / dpool))
 }
@@ -213,7 +256,7 @@ print(tab[, .(変種, n, 平均曝露 = round(平均曝露, 3), ゼロ率 = spri
 cat("\n=== 重みの集中 ===\n")
 print(tab[, .(変種, omega_2010 = round(omega_2010, 4),
               delta_2010 = num(delta_2010), 寄与_2010 = sprintf("%+.1f%%", 100 * 寄与_2010),
-              負の重み = sprintf("%d/%d", 負の重み, 24),
+              負の重み = sprintf("%d/%d", 負の重み, 水準数),
               重み合計 = round(重み合計, 10))], row.names = FALSE)
 
 b <- tab[変種 %like% "^obs"]; c3 <- tab[変種 == "clim（obs と同一標本に揃えた版）"]
