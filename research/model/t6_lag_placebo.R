@@ -442,6 +442,48 @@ cat(sprintf("  D だけ（p %.4f）の飽和では消えない。\n",
 cat("  **→ プラセボの失敗そのものが、本稿が診断している「年をプールしたことによる\n")
 cat("  汚染」の現れである。A4 の穴は独立した穴ではなく、RQ3 の穴の別の見え方だった。**\n")
 
+# 検算5b：機序を直接支える量。pairwise の相関は全部小さい（0.01-0.06）ので
+# 1列の共線では何も説明できない。効いているのは**年別の飽和ブロック**である。
+# lead_G を「年別 h_coast」に回帰した R^2 が高ければ、heat x coast を年で
+# 飽和させた時点で lead_G の独自の変動が消える、という §0.2 の機序が裏づく。
+cat("\n", strrep("-", 78), "\n検算5b 機序の裏づけ\n", strrep("-", 78), "\n", sep = "")
+VS <- c(HEAT, "h_coast", "D", "lead_h", "lead_G", "lead_D")
+M1 <- as.matrix(demean(S0[, ..VS], S0[, .(city_id, year)], tol = 1e-10, iter = 10000))
+CR <- data.table(
+  組 = c("heat & lead_h", "h_coast & lead_G", "D & lead_D",
+         "h_coast & lead_h", "heat & lead_G"),
+  r = c(cor(M1[, HEAT], M1[, "lead_h"]), cor(M1[, "h_coast"], M1[, "lead_G"]),
+        cor(M1[, "D"], M1[, "lead_D"]), cor(M1[, "h_coast"], M1[, "lead_h"]),
+        cor(M1[, HEAT], M1[, "lead_G"])))
+cat("FE 除去後の pairwise 相関（**どれも小さい。1列の共線では説明できない**）：\n")
+print(CR[, .(組, r = round(r, 3))], row.names = FALSE)
+
+mkc <- function(v) {
+  ks <- sort(unique(S0$gkey))[-1]
+  Z <- do.call(cbind, lapply(ks, function(k) S0[[v]] * as.integer(S0$gkey == k)))
+  colnames(Z) <- sprintf("%s_%s", v, ks); Z
+}
+r2of <- function(y, Z) {
+  D <- as.matrix(demean(as.data.frame(cbind(y, Z)), S0[, .(city_id, year)],
+                        tol = 1e-10, iter = 10000))
+  1 - sum(qr.resid(qr(D[, -1, drop = FALSE]), D[, 1])^2) / sum(D[, 1]^2)
+}
+R2 <- data.table(
+  被説明 = c("lead_G", "lead_G", "lead_G", "lead_h", "lead_D"),
+  説明 = c("年別 h_coast", "年別 heat", "年別 D", "年別 heat", "年別 D"),
+  R2 = c(r2of(S0$lead_G, mkc("h_coast")), r2of(S0$lead_G, mkc(HEAT)),
+         r2of(S0$lead_G, mkc("D")), r2of(S0$lead_h, mkc(HEAT)),
+         r2of(S0$lead_D, mkc("D"))))
+cat("\nlead の各項を「年別の飽和ブロック」に回帰した R^2（FE 除去後）：\n")
+print(R2[, .(被説明, 説明, R2 = round(R2, 3))], row.names = FALSE)
+cat(sprintf("\n→ **lead_G の変動は年別 h_coast で %.1f%% 説明される**（年別 heat では %.1f%%、\n",
+            100 * R2[1, R2], 100 * R2[2, R2]))
+cat(sprintf("  年別 D では %.1f%%）。だから heat x coast を年で飽和させた時点で消える。\n",
+            100 * R2[3, R2]))
+cat(sprintf("  **留保：lead_D も年別 D で %.1f%% 説明されるが、lead_D はどの式でも非有意である。\n",
+            100 * R2[5, R2]))
+cat("  R^2 が示すのは『吸収されうること』で、『元から何かあったか』は別である。**\n")
+
 FT <- rbindlist(list(
   ftest(CO, c("lag_h", "lead_h"), c("lag_h", "lead_h"),
         "H0: lag_h = lead_h（D1。主効果のみ）"),
@@ -536,6 +578,7 @@ cat("検算0 はラグの作り方（§1）。\n")
 
 sv(TAB, "t6_specs"); sv(EX, "t6_lag_lead_coefs"); sv(pl, "t6_placebo")
 sv(FT, "t6_wald_tests"); sv(BOTH, "t6_wald_both_specs"); sv(MECH, "t6_mechanism")
+sv(CR, "t6_mech_corr"); sv(R2, "t6_mech_r2")
 sv(mv, "t6_delta_moves"); sv(DLT, "t6_distributed_lag"); sv(EXDL, "t6_dl_coefs")
 om <- rbindlist(lapply(FIT, function(x) data.table(
   spec = x$label, year = as.integer(x$keys), w_D = x$wD, delta_t = x$deltas)))
