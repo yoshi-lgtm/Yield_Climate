@@ -169,6 +169,11 @@ SP <- lapply(names(RSET), function(j) {
   Xt <- MM[, RSET[[j]], drop = FALSE]
   q  <- qr(Xt); b <- qr.coef(q, Yt); e <- qr.resid(q, Yt)
   kj <- ncol(Xt)
+  # qr.coef / qr.resid は pivot を見るが **qr.R は見ない**。pivot が恒等でなければ
+  # chol2inv(qr.R(q)) は (X'X)^{-1} の行と列が入れ替わったものになり、以降の
+  # すべての分散が狂う。落ちる方がよいので明示的に止める（BRK を変えて疎なビンが
+  # 出ると踏む可能性がある）。2026年11月28日の `/code-review` 所見11。
+  stopifnot(q$rank == kj, identical(q$pivot, seq_len(kj)))
   ssc <- (N - 1) / (N - kj - K_FE) * G / (G - 1)
   # S_g = sum_{i in g} Xt_i e_i  （クラスターごとのスコア）
   Sg <- rowsum(Xt * e, cl)
@@ -346,6 +351,68 @@ cat(sprintf("検算4 分解の恒等式誤差：最大 %.1e（%d通りすべて�
             max(abs(chk4$誤差)), nrow(chk4)))
 stopifnot(max(abs(chk4$誤差)) < 1e-15)
 
+# 検算5：独立経路。fixest 自身の coef / vcov から theta を組み直す。
+# 手組み（qr + 積み上げ sandwich）とは別経路なので、点推定と SE の両方を
+# 独立に裏付けられる。**T26 の教訓：分解の検算を「合計が合うか」で済ませない。**
+chk5 <- rbindlist(lapply(names(QS), function(q) rbindlist(lapply(DELTAS, function(Dl) {
+  i <- QS[[q]]; r <- TH[[paste(q, Dl)]]
+  rbindlist(lapply(JS, function(j) {
+    a  <- colMeans(arows(j, Dl)[i, , drop = FALSE]); nm <- names(a)
+    cf <- coef(MOD[[j]]); V <- vcov(MOD[[j]])
+    stopifnot(all(nm %in% names(cf)), all(nm %in% rownames(V)))
+    th_f <- sum(a * cf[nm]); se_f <- sqrt(drop(t(a) %*% V[nm, nm] %*% a))
+    data.table(Q = q, Delta = Dl, spec = j, theta_fixest = th_f,
+               theta_hand = r$theta[[j]], se_fixest = se_f,
+               se_hand = sqrt(diag(r$V))[[j]],
+               err_th = abs(th_f - r$theta[[j]]) / pmax(abs(th_f), 1e-12),
+               err_se = abs(se_f - sqrt(diag(r$V))[[j]]) / se_f)
+  }))
+}))))
+cat(sprintf("検算5 独立経路（fixest の coef/vcov から組み直す。%d通り）：\n", nrow(chk5)))
+cat(sprintf("  theta の相対誤差 最大 %.1e、SE の相対誤差 最大 %.1e\n",
+            max(chk5$err_th), max(chk5$err_se)))
+stopifnot(max(chk5$err_th) < 1e-9, max(chk5$err_se) < 1e-8)
+cat("  → 積み上げ分散の**対角**が独立経路で裏付けられた。\n")
+
+# 検算6：非対角が実質的であること（対角だけで差の区間を出すのは間違い）
+cat("\n検算6 非対角の寄与（ギャップの SE は対角だけでは出ない）：\n")
+nd <- rbindlist(lapply(names(QS), function(q) {
+  r <- TH[[paste(q, DMAIN)]]
+  f <- function(v) { a <- numeric(length(JS)); names(a) <- JS
+                     for (k in names(v)) a[k] <- v[k]
+                     c(se = sqrt(drop(t(a) %*% r$V %*% a)), sed = sqrt(sum(a^2 * diag(r$V)))) }
+  # 大域の G（クラスター数 209）を隠さないよう CMB と命名する。theta_one は
+  # numeric(G) を、ssc は G/(G-1) を使うので、ここで G を潰すと検算6 を §5 より
+  # 前に動かした途端に壊れる（2026年11月28日の `/code-review` 所見10）。
+  CMB <- list(集約 = c(pool = 1, year = -1), 関数形 = c(year = 1, bin = -1),
+              総誤差 = c(pool = 1, bin = -1))
+  rbindlist(lapply(names(CMB), function(nm) {
+    z <- f(CMB[[nm]]); e <- sum(CMB[[nm]][JS] * r$theta[JS], na.rm = TRUE)
+    data.table(Q = q, 項 = nm, 値 = e, se = z[["se"]], 対角のみ = z[["sed"]],
+               比 = z[["sed"]] / z[["se"]], t = e / z[["se"]],
+               t_対角のみ = e / z[["sed"]])
+  }))
+}))
+print(nd[, .(Q, 項, 値 = pct(値), se = pct(se, 4), 対角のみ = pct(対角のみ, 4),
+             比 = round(比, 2), t = round(t, 2), t_対角のみ = round(t_対角のみ, 2))],
+      row.names = FALSE)
+cat(sprintf("→ **非対角を落とすと SE が %.2f〜%.2f倍に膨らむ。** 訂正（§0.7）は実質的である。\n",
+            min(nd$比), max(nd$比)))
+# 対角だけなら有意でなくなる項がある＝訂正が結論に効いている
+flip <- nd[abs(t) > 1.96 & abs(t_対角のみ) <= 1.96]
+if (nrow(flip) > 0) {
+  cat("**対角だけで区間を出すと有意でなくなる項（＝旧記述のままなら見逃していた）：**\n")
+  print(flip[, .(Q, 項, 値 = pct(値), t = round(t, 2), t_対角のみ = round(t_対角のみ, 2))],
+        row.names = FALSE)
+} else {
+  cat("（どの項も有意性の判定は変わらない。区間の幅だけが変わる）\n")
+}
+# 非対角が正であることは**経験的な性質**であって恒等式ではない（検算1–5 と違う）。
+# 負になりうるので止めずに報告する（2026年11月28日の `/code-review` 付随所見）。
+if (!all(nd$比 > 1.0))
+  cat("**注意：非対角が負の項がある。** 下表の比が 1 未満の行がそれで、",
+      "その項では対角のみの SE が正しい SE より小さくなる。\n")
+
 # =============================================================================
 # 7. ギャップの加法分解（本番 Delta = 3）
 # =============================================================================
@@ -423,17 +490,25 @@ cat("\n", strrep("=", 78),
 ST <- rbindlist(lapply(names(QS), function(q) { i <- QS[[q]]
   bf <- as.character(s$hb)[i]
   bt_ <- as.character(cut(s$h[i] + DMAIN, breaks = BRK, labels = BLAB))
-  data.table(Q = q, n = sum(i), 動かない比率 = mean(bf == bt_),
-             最上位に留まる = mean(bf == "b11p" & bt_ == "b11p"),
+  st <- mean(bf == bt_); b11 <- mean(bf == "b11p" & bt_ == "b11p")
+  data.table(Q = q, n = sum(i), 動かない比率 = st,
+             b11p内に留まる_標本比 = b11,
+             b11p内に留まる_非移動比 = b11 / st,
              最上位の平均h = if (any(bf == "b11p")) mean(s$h[i][bf == "b11p"]) else NA_real_) }))
 print(ST[, .(Q, n, 動かない比率 = sprintf("%.1f%%", 100*動かない比率),
-             最上位に留まる = sprintf("%.1f%%", 100*最上位に留まる),
+             b11p_標本比 = sprintf("%.1f%%", 100*b11p内に留まる_標本比),
+             b11p_非移動比 = sprintf("%.1f%%", 100*b11p内に留まる_非移動比),
              最上位の平均h = round(最上位の平均h, 2))], row.names = FALSE)
 cat("\n**b11p は h >= 11 の開区間なので、ステップ関数の中では平坦である。**\n")
 cat("そこに留まる観測について (3a) は『+3日の追加的な損失ゼロ』を課す。\n")
-cat(sprintf("Q_2010 では **%.1f%% の観測がビンを動かない**（うち %.1f%% は b11p 内、平均 %.1f 日）。\n",
-            100*ST[Q=="Q_2010", 動かない比率], 100*ST[Q=="Q_2010", 最上位に留まる],
-            ST[Q=="Q_2010", 最上位の平均h]))
+# 注意：b11p_標本比 は **Q 全体に対する比**であって「動かない観測のうちの比」ではない。
+# 後者は b11p_非移動比 の列である（2026年11月28日の `/code-review` 所見3・4）。
+cat(sprintf("Q_2010 では **%.1f%% の観測がビンを動かない**。そのうち %.1f%% が b11p 内に留まり\n",
+            100*ST[Q=="Q_2010", 動かない比率],
+            100*ST[Q=="Q_2010", b11p内に留まる_非移動比]))
+cat(sprintf("（標本比では %.1f%%、平均 %.1f 日）、残りは b6_10 内に留まる観測である。\n",
+            100*ST[Q=="Q_2010", b11p内に留まる_標本比], ST[Q=="Q_2010", 最上位の平均h]))
+cat("**『動かない』の制約は b11p だけでなく非移動の観測すべてに効く。**\n")
 cat("→ **最も曝露の高い母集団について、ビン版は構造的に損失を記録できない。**\n")
 cat("  二次版にはこの制約がない（代わりに大域的な曲率を課す）。**両者が符号で食い違う\n")
 cat("  のはこのためで、どちらかが正しいのではなく、この差が関数形の不確実性である。**\n")
@@ -451,9 +526,14 @@ PR <- rbindlist(lapply(names(QS), function(q) {
 print(PR[, .(Q, se_pool = pct(se_pool, 4), se_year = pct(se_year, 4),
              se比 = round(se比, 2), t_pool = round(t_pool, 2),
              t_year = round(t_year, 2))], row.names = FALSE)
-cat("\n**年別の異質性を許す代償は Q に依存する。** Q_hist では se が倍以上になり\n")
-cat(sprintf("t が %.2f -> %.2f に落ちるが、Q_top5 では se 比 %.2f で **精度はほぼ落ちない**。\n",
-            PR[Q=="Q_hist", t_pool], PR[Q=="Q_hist", t_year], PR[Q=="Q_top5", se比]))
+cat("\n**年別の異質性を許す代償は Q に依存する。**\n")
+cat(sprintf("Q_hist では se が %.2f倍になり t が %.2f -> %.2f に落ちる（%s）が、\n",
+            PR[Q=="Q_hist", se比], PR[Q=="Q_hist", t_pool], PR[Q=="Q_hist", t_year],
+            if (abs(PR[Q=="Q_hist", t_year]) < 1.96) "有意性を失う" else "有意は保つ"))
+cat(sprintf("Q_top5 では se 比 %.2f で **%s**（t %.2f -> %.2f）。\n",
+            PR[Q=="Q_top5", se比],
+            if (PR[Q=="Q_top5", se比] < 1.05) "精度はほぼ落ちない" else "精度が落ちる",
+            PR[Q=="Q_top5", t_pool], PR[Q=="Q_top5", t_year]))
 cat("理由は、年別スロープが**高曝露年でよく識別されている**ことである（T21・T22 の\n")
 cat("重み集中と同じ事実の裏側）。**『異質性を入れると何も言えなくなる』は Q 依存の\n")
 cat("主張であって、一般には成り立たない。**\n")
@@ -469,5 +549,7 @@ sv(bt, "t23_bin_coefs")
 sv(qd, "t23_q_distributions")
 sv(mv, "t23_bin_moves")
 sv(chk1, "t23_fixest_check")
+sv(chk5, "t23_independent_check")
+sv(nd, "t23_offdiag")
 
 cat("\n完了。\n")
