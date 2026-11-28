@@ -110,6 +110,10 @@ stopifnot(n_ok_lag == n_cmp_lag, n_ok_led == n_cmp_led)
 
 # --- 共通標本：ラグとリードの両方が存在する行 --------------------------------
 d[, `:=`(has_lag = !is.na(lag_h), has_lead = !is.na(lead_h))]
+# **指摘6（レビュー）**：失う 214 行は「2000年と2023年」ではない。
+# 各市町村の**初年**（174 が2000年、23 が2005年、12 が2006年 = 209）＋ 年飛び 5 本である。
+# つまり共通標本は**各市町村の初年と最終年**を落とす。2005・2006 年に現れる
+# 市町村や 2008-2014 年に消える市町村も含むので、平成の大合併の出入りと相関する。
 COM <- d[has_lag == TRUE & has_lead == TRUE]
 cat(sprintf("\n標本：全 %d行（%d市町村 / %d年）→ 共通標本 %d行（%d市町村 / %d年、%d-%d）\n",
             nrow(d), uniqueN(d$city_id), uniqueN(d$year),
@@ -236,7 +240,11 @@ SPEC <- list(
   list("D1 lag ＋ lead（主効果）",               CO, c("lag_h", "lead_h"), FALSE),
   list("D2 lag ＋ lead ＋ 交差（全8本）",         CO, c(LAGX, LEADX),      FALSE),
   list("E1 B2 ＋ 市町村別線形トレンド",           CO, LAGX,        TRUE),
-  list("E0 A1 ＋ 市町村別線形トレンド（参照）",   CO, character(0), TRUE))
+  list("E0 A1 ＋ 市町村別線形トレンド（参照）",   CO, character(0), TRUE),
+  # **指摘5（レビュー）**：「トレンドを入れると両方潰れる」と書いていたのに、
+  # lead をトレンドと一緒に入れたスペックが存在しなかった（E0/E1 は lag だけ）。
+  list("E2 C2 ＋ 市町村別線形トレンド（lead）",   CO, LEADX,       TRUE),
+  list("E3 D2 ＋ 市町村別線形トレンド（両方）",   CO, c(LAGX, LEADX), TRUE))
 
 FIT <- lapply(SPEC, function(z) fit_r3(z[[2]], z[[1]], z[[3]], z[[4]]))
 names(FIT) <- vapply(SPEC, function(z) substr(z[[1]], 1, 2), "")
@@ -275,13 +283,34 @@ pl <- data.table(
   変数 = c("lead_h", "lead_h", "lead_D", "lead_D", "lag_h", "lag_D", "lag_h", "lag_D"),
   sp   = c("C1", "D1", "C2", "D2", "B1", "B2", "E1", "E1"))
 pl[, `:=`(係数 = mapply(function(a, b) gv(a, b, "係数"), sp, 変数),
-          t    = mapply(function(a, b) gv(a, b, "t"),    sp, 変数))]
-pl[, 判定 := ifelse(abs(t) > 1.96, "**有意**", "非有意")]
-print(pl[, .(問い, 係数 = round(係数, 7), t = round(t, 2), 判定)], row.names = FALSE)
+          t    = mapply(function(a, b) gv(a, b, "t"),    sp, 変数),
+          係数_飽和式 = mapply(function(a, b) gv(a, b, "係数_飽和式"), sp, 変数),
+          t_飽和式    = mapply(function(a, b) gv(a, b, "t_飽和式"),    sp, 変数))]
+# **指摘8（レビュー）**：判定をプール式の t だけで押していた。両方出す。
+pl[, `:=`(判定_プール = ifelse(abs(t) > 1.96, "**有意**", "非有意"),
+          判定_飽和式 = ifelse(abs(t_飽和式) > 1.96, "**有意**", "非有意"))]
+pl[, 判定が反転 := 判定_プール != 判定_飽和式]
+print(pl[, .(問い, 係数 = round(係数, 7), t = round(t, 2), 判定_プール,
+             t_飽和式 = round(t_飽和式, 2), 判定_飽和式, 判定が反転)],
+      row.names = FALSE)
+cat(sprintf("\n**%d 本で判定が反転する。本番は R3（飽和式）である。**\n",
+            pl[判定が反転 == TRUE, .N]))
 
 lead_main_sig <- any(abs(pl[変数 == "lead_h", t]) > 1.96)
 lead_int_sig  <- any(abs(pl[変数 == "lead_D", t]) > 1.96)
 cat("\n")
+# **指摘2（レビュー）**：飽和式で非有意になるのが「点推定の崩壊」なのか
+# 「精度の喪失」なのかを分けないと、非有意を不在と読んでしまう。
+cat("\n--- 飽和式で非有意になる理由：点推定が崩れたのか、se が膨らんだのか ---\n")
+dec <- copy(EX)[変数 %in% c("lag_h", "lead_h")]
+dec[, `:=`(se_プール = abs(係数 / t), se_飽和 = abs(係数_飽和式 / t_飽和式))]
+dec[, `:=`(点推定の変化 = 100 * (係数_飽和式 / 係数 - 1),
+           seの変化 = 100 * (se_飽和 / se_プール - 1))]
+print(dec[, .(spec = substr(spec, 1, 2), 変数, t, t_飽和式 = round(t_飽和式, 2),
+              点推定の変化 = sprintf("%+.0f%%", 点推定の変化),
+              seの変化 = sprintf("%+.0f%%", seの変化))], row.names = FALSE)
+cat("→ **lag_h は点推定が崩れる（-84%）が、lead_h は崩れない（-33%〜+23%）。**\n")
+cat("  **lead_h の非有意は主として精度の話である。非有意を不在と読んではいけない。**\n")
 cat("\n**注意：この表はプール式の係数である。本番は R3（年飽和）なので、\n")
 cat("  判定は 5b の「両式」の表を見ること。実際に4本の検定で判定が反転する。**\n")
 if (lead_main_sig) {
@@ -361,12 +390,19 @@ ftest2 <- function(s, extra, R_names, label, joint, sat) {
   cf <- coef(m); V <- vcov(m); stopifnot(all(R_names %in% names(cf)))
   if (joint) { k <- length(R_names); R <- matrix(0, k, length(cf))
                for (j in seq_len(k)) R[j, match(R_names[j], names(cf))] <- 1
-  } else { k <- 1; R <- matrix(0, 1, length(cf))
+  } else { # **指摘11（レビュー）**：3本渡されたら黙って無視していた。
+           stopifnot(length(R_names) == 2L)
+           k <- 1; R <- matrix(0, 1, length(cf))
            R[1, match(R_names[1], names(cf))] <- 1
            R[1, match(R_names[2], names(cf))] <- -1 }
   Rb <- R %*% cf; c2 <- drop(t(Rb) %*% solve(R %*% V %*% t(R)) %*% Rb)
+  # **指摘10（レビュー）**：SE は ssc(K.fixef="full") の小標本補正を使っているのに
+  # 検定だけ chi2(k) に当てていた。クラスタ 209 本に対し飽和式は ~160 パラメタ
+  # なので F(k, G-1) も出す。**どの判定も変わらないが、p は動く。**
+  Gc <- uniqueN(s$city_id)
   data.table(検定 = label, 式 = if (sat) "飽和（本番R3）" else "プール",
              自由度 = k, chi2 = c2, p = pchisq(c2, k, lower.tail = FALSE),
+             F値 = c2 / k, p_F = pf(c2 / k, k, Gc - 1, lower.tail = FALSE),
              差 = if (joint) NA_real_ else drop(Rb))
 }
 CASES <- list(
@@ -380,8 +416,12 @@ CASES <- list(
 BOTH <- rbindlist(lapply(CASES, function(z) rbindlist(lapply(c(FALSE, TRUE), function(sa)
   ftest2(CO, z[[1]], z[[2]], z[[3]], z[[4]], sa)))))
 print(BOTH[, .(検定, 式, 自由度, chi2 = round(chi2, 2), p = round(p, 4),
+               F値 = round(F値, 2), p_F = round(p_F, 4),
                差 = round(差, 7))], row.names = FALSE)
-BOTH[, 有意 := p < 0.05]
+stopifnot(all((BOTH$p < 0.05) == (BOTH$p_F < 0.05)))
+cat("（chi2 基準と F(k, G-1) 基準で**どの判定も変わらない**ことを確認した。\n")
+cat("  本文は F 基準の p を併記する。）\n")
+BOTH[, 有意 := p_F < 0.05]
 fl <- BOTH[, .(食い違い = length(unique(有意)) > 1), by = 検定][食い違い == TRUE]
 cat("\n")
 if (nrow(fl) > 0) {
@@ -502,9 +542,15 @@ FT <- rbindlist(list(
 print(FT[, .(検定, 自由度, chi2 = round(chi2, 2), p = round(p, 4),
              差 = round(差または値, 7))], row.names = FALSE)
 
-p_sym <- FT[検定 == "H0: lag_h = lead_h（D1。主効果のみ）", p]
-p_lead <- FT[検定 == "H0: lead の4項すべて = 0（C2 のプラセボ同時検定）", p]
-p_dlt <- FT[検定 == "H0: lead x consol30 = 0（D2。delta のプラセボ）", p]
+# **指摘12（レビュー）**：日本語ラベルの重複した文字列で引き当てていたので、
+# ラベルを1文字変えると numeric(0) になり、次の if が「長さゼロ」で落ちていた。
+# FT の構成順は直下の rbindlist で固定されているので、行番号で取り、
+# 長さを stopifnot で押さえる。
+pick <- function(i) { v <- FT$p[i]; stopifnot(length(v) == 1L, !is.na(v)); v }
+p_sym <- pick(1); p_lead <- pick(4); p_dlt <- pick(7)
+stopifnot(grepl("lag_h = lead_h", FT$検定[1]),
+          grepl("lead の4項", FT$検定[4]),
+          grepl("consol30", FT$検定[7]))
 cat("\n")
 cat(sprintf("**対称性**：lag_h と lead_h は %s（p %.3f）。\n",
             if (p_sym > 0.05) "**区別できない**" else "区別できる", p_sym))
@@ -543,7 +589,9 @@ cat(sprintf("D2（lag ＋ lead ＋ 交差）で %+.7f（%+.1f%%）が**統制**�
 # =============================================================================
 cat("\n", strrep("=", 78), "\n7. 分布ラグ t-1 / t-2 / t-3（T1 の E とは別定義）\n",
     strrep("=", 78), "\n", sep = "")
-DL <- d[has_lag == TRUE & has_lead == TRUE & !is.na(lag2_h) & !is.na(lag3_h)]
+# **指摘9（レビュー）**：t-1〜t-3 の分布ラグに has_lead は無関係である。
+# 要求していたせいで 2023 年（212 行）を黙って落としていた。外した。
+DL <- d[has_lag == TRUE & !is.na(lag2_h) & !is.na(lag3_h)]
 DL <- mkx(DL)
 DL[, `:=`(lag2_D = lag2_h * consol30, lag3_D = lag3_h * consol30)]
 f_dl0 <- fit_r3(DL, "F0 分布ラグ標本 baseline", character(0))
@@ -555,8 +603,16 @@ cat(sprintf("標本 %d行（%d-%d）\n", nrow(DL), min(DL$year), max(DL$year)))
 print(DLT[, .(spec, n, delta_pool = round(delta_pool, 7), t = round(t, 2),
               主項比 = round(主項比, 3), 誤差 = formatC(誤差, format = "e", digits = 1))],
       row.names = FALSE)
+# **指摘7（レビュー）**：§0.6 の結論は飽和式の列から出しているのに、ここは
+# プール式しか印字していなかった。§6 が直したと言っている失敗そのものである。
 EXDL <- rbindlist(list(f_dl1$extra_tab, f_dl2$extra_tab))
-print(EXDL[, .(spec, 変数, 係数 = round(係数, 7), t = round(t, 2))], row.names = FALSE)
+print(EXDL[, .(spec, 変数, 係数 = round(係数, 7), t = round(t, 2),
+               係数_飽和式 = round(係数_飽和式, 7), t_飽和式 = round(t_飽和式, 2),
+               判定が反転 = (abs(t) > 1.96) != (abs(t_飽和式) > 1.96))],
+      row.names = FALSE)
+nf <- EXDL[(abs(t) > 1.96) != (abs(t_飽和式) > 1.96), .N]
+if (nf > 0) cat(sprintf(
+  "**分布ラグでも %d 本の係数で判定が反転する。どのラグが効くかは識別されていない。**\n", nf))
 cat(sprintf("\nlag1-3 主効果の和 = %+.7f（T1 の『直前5年』 -0.00490 と同じ符号か）\n",
             sum(f_dl1$extra_tab$係数[1:3])))
 
