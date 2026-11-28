@@ -282,10 +282,13 @@ print(pl[, .(問い, 係数 = round(係数, 7), t = round(t, 2), 判定)], row.n
 lead_main_sig <- any(abs(pl[変数 == "lead_h", t]) > 1.96)
 lead_int_sig  <- any(abs(pl[変数 == "lead_D", t]) > 1.96)
 cat("\n")
+cat("\n**注意：この表はプール式の係数である。本番は R3（年飽和）なので、\n")
+cat("  判定は 5b の「両式」の表を見ること。実際に4本の検定で判定が反転する。**\n")
 if (lead_main_sig) {
-  cat("→ **リードの主効果が有意である。heat_{t+1} は収量_t に因果的に効きえないので、\n")
-  cat("  これは履歴効果ではなく**トレンド交絡**である。T1 の『直前5年の heat が\n")
+  cat("→ **（プール式では）リードの主効果が有意である。heat_{t+1} は収量_t に因果的に効きえないので、\n")
+  cat("  これを履歴効果として読む根拠がない。T1 の『直前5年の heat が\n")
   cat("  収量を下げる』を構造的な大きさとして使ってはいけない（T1 §6.1 の警告が正しかった）。**\n")
+  cat("  **ただし『トレンド交絡である』とは断定しない。正確には『動学として読む根拠がない』。**\n")
 } else {
   cat("→ **リードの主効果は有意でない。プラセボは通った。** ラグの効果が有意なら\n")
   cat("  それをトレンド交絡に帰する根拠は、少なくともこの検定からは出ない。\n")
@@ -336,6 +339,109 @@ ftest <- function(s, extra, R_names, label, joint = FALSE) {
              p = pchisq(chi2, k, lower.tail = FALSE),
              差または値 = if (joint) NA_real_ else drop(Rb))
 }
+# **本番は R3（年飽和）なので、同じ検定を両方の式で走らせる。**
+# プール式だけで判定すると結論を取り違える（2026年11月28日に自分の検算で発覚）。
+ftest2 <- function(s, extra, R_names, label, joint, sat) {
+  s <- copy(s)
+  s[, `:=`(h_coast = get(HEAT) * coast, h_forest = get(HEAT) * forest,
+           D = get(HEAT) * consol30)]
+  s[, gkey := as.character(year)]
+  ks <- sort(unique(s$gkey))
+  lv <- character(0)
+  for (v in c("consol30", "coast", "forest")) for (k in ks[-1]) {
+    n <- sprintf("L%s_%s", v, k); set(s, j = n, value = s[[v]] * as.integer(s$gkey == k))
+    lv <- c(lv, n) }
+  r <- if (sat) c("i(gkey, D)", sprintf("i(gkey, %s)", c(HEAT, "h_coast", "h_forest")),
+                  extra, lv, CTRL)
+       else     c("D", HEAT, "h_coast", "h_forest", extra, lv, CTRL)
+  m <- feols(as.formula(sprintf("log_yield ~ %s | city_id + year",
+                                paste(r, collapse = " + "))),
+             s, cluster = ~city_id, fixef.rm = "none",
+             ssc = ssc(K.fixef = "full"), warn = FALSE, notes = FALSE)
+  cf <- coef(m); V <- vcov(m); stopifnot(all(R_names %in% names(cf)))
+  if (joint) { k <- length(R_names); R <- matrix(0, k, length(cf))
+               for (j in seq_len(k)) R[j, match(R_names[j], names(cf))] <- 1
+  } else { k <- 1; R <- matrix(0, 1, length(cf))
+           R[1, match(R_names[1], names(cf))] <- 1
+           R[1, match(R_names[2], names(cf))] <- -1 }
+  Rb <- R %*% cf; c2 <- drop(t(Rb) %*% solve(R %*% V %*% t(R)) %*% Rb)
+  data.table(検定 = label, 式 = if (sat) "飽和（本番R3）" else "プール",
+             自由度 = k, chi2 = c2, p = pchisq(c2, k, lower.tail = FALSE),
+             差 = if (joint) NA_real_ else drop(Rb))
+}
+CASES <- list(
+  list(LEADX, LEADX, "lead 4項 = 0（C2。プラセボ同時検定）", TRUE),
+  list(c(LAGX, LEADX), LEADX, "lead 4項 = 0（D2。lag 込み）", TRUE),
+  list(c(LAGX, LEADX), "lead_D", "lead x consol30 = 0（**delta のプラセボ**）", TRUE),
+  list(c(LAGX, LEADX), "lead_G", "lead x coast = 0", TRUE),
+  list(c(LAGX, LEADX), LAGX, "lag 4項 = 0（D2。lead 込み）", TRUE),
+  list(c("lag_h", "lead_h"), c("lag_h", "lead_h"), "H0: lag_h = lead_h（D1）", FALSE),
+  list(c(LAGX, LEADX), c("lag_h", "lead_h"), "H0: lag_h = lead_h（D2）", FALSE))
+BOTH <- rbindlist(lapply(CASES, function(z) rbindlist(lapply(c(FALSE, TRUE), function(sa)
+  ftest2(CO, z[[1]], z[[2]], z[[3]], z[[4]], sa)))))
+print(BOTH[, .(検定, 式, 自由度, chi2 = round(chi2, 2), p = round(p, 4),
+               差 = round(差, 7))], row.names = FALSE)
+BOTH[, 有意 := p < 0.05]
+fl <- BOTH[, .(食い違い = length(unique(有意)) > 1), by = 検定][食い違い == TRUE]
+cat("\n")
+if (nrow(fl) > 0) {
+  cat(sprintf("**%d本の検定で、プール式と本番 R3 で判定が反転する。**\n", nrow(fl)))
+  print(fl[, .(検定)], row.names = FALSE)
+  cat("**プール式だけで A4 を判定してはいけない。**\n")
+} else cat("どの検定も判定は式に依存しない。\n")
+
+# 機序：どの項を年で飽和させるとリードが消えるか
+cat("\n", strrep("-", 78), "\n機序：どの項を飽和させるとリードが消えるか\n",
+    strrep("-", 78), "\n", sep = "")
+S0 <- copy(CO)
+S0[, `:=`(h_coast = get(HEAT) * coast, h_forest = get(HEAT) * forest,
+          D = get(HEAT) * consol30, gkey = as.character(year))]
+ks0 <- sort(unique(S0$gkey)); lv0 <- character(0)
+for (v in c("consol30", "coast", "forest")) for (k in ks0[-1]) {
+  n <- sprintf("L%s_%s", v, k); set(S0, j = n, value = S0[[v]] * as.integer(S0$gkey == k))
+  lv0 <- c(lv0, n) }
+MM0 <- as.matrix(demean(S0[, c(HEAT, "lead_h", "lag_h"), with = FALSE],
+                        S0[, .(city_id, year)], tol = 1e-10, iter = 10000))
+cat(sprintf("相関 corr(heat, lead_h)：生 %.3f、FE除去後 **%.3f**（主効果の共線では説明できない）\n",
+            cor(S0[[HEAT]], S0$lead_h), cor(MM0[, HEAT], MM0[, "lead_h"])))
+VAR <- list("(a) 何も飽和させない（プール）" = character(0),
+            "(b) heat 主効果だけ飽和"        = HEAT,
+            "(c) D だけ飽和"                 = "D",
+            "(d) **h_coast だけ飽和**"       = "h_coast",
+            "(e) 全部飽和（本番 R3）"        = c("D", HEAT, "h_coast", "h_forest"))
+MECH <- rbindlist(lapply(names(VAR), function(nm) {
+  sw <- VAR[[nm]]; sl <- c(HEAT, "h_coast", "h_forest")
+  r <- c(if ("D" %in% sw) "i(gkey, D)" else "D",
+         vapply(sl, function(v) if (v %in% sw) sprintf("i(gkey, %s)", v) else v, ""),
+         LEADX, lv0, CTRL)
+  m <- feols(as.formula(sprintf("log_yield ~ %s | city_id + year",
+                                paste(r, collapse = " + "))),
+             S0, cluster = ~city_id, fixef.rm = "none",
+             ssc = ssc(K.fixef = "full"), warn = FALSE, notes = FALSE)
+  cf <- coef(m); V <- vcov(m); R <- matrix(0, 4, length(cf))
+  for (j in 1:4) R[j, match(LEADX[j], names(cf))] <- 1
+  Rb <- R %*% cf; c2 <- drop(t(Rb) %*% solve(R %*% V %*% t(R)) %*% Rb)
+  data.table(定式化 = nm, lead_h = unname(cf["lead_h"]),
+             t_lead_h = unname(cf["lead_h"] / se(m)["lead_h"]),
+             lead_G = unname(cf["lead_G"]),
+             t_lead_G = unname(cf["lead_G"] / se(m)["lead_G"]),
+             t_lead_D = unname(cf["lead_D"] / se(m)["lead_D"]),
+             chi2_4 = c2, p_4 = pchisq(c2, 4, lower.tail = FALSE)) }))
+print(MECH[, .(定式化, lead_h = round(lead_h, 7), t_lead_h = round(t_lead_h, 2),
+               lead_G = round(lead_G, 7), t_lead_G = round(t_lead_G, 2),
+               t_lead_D = round(t_lead_D, 2), chi2_4 = round(chi2_4, 2),
+               p_4 = round(p_4, 4))], row.names = FALSE)
+cat("\n→ **リードの見かけの効果は `coast` の方向にしかない。**\n")
+cat(sprintf("  heat x coast を年で飽和させるだけで同時検定は p %.4f -> **%.4f**、\n",
+            MECH[1, p_4], MECH[定式化 == "(d) **h_coast だけ飽和**", p_4]))
+cat(sprintf("  lead x coast の t は %.2f -> **%.2f** になる。heat 主効果だけ（p %.4f）や\n",
+            MECH[1, t_lead_G], MECH[定式化 == "(d) **h_coast だけ飽和**", t_lead_G],
+            MECH[定式化 == "(b) heat 主効果だけ飽和", p_4]))
+cat(sprintf("  D だけ（p %.4f）の飽和では消えない。\n",
+            MECH[定式化 == "(c) D だけ飽和", p_4]))
+cat("  **→ プラセボの失敗そのものが、本稿が診断している「年をプールしたことによる\n")
+cat("  汚染」の現れである。A4 の穴は独立した穴ではなく、RQ3 の穴の別の見え方だった。**\n")
+
 FT <- rbindlist(list(
   ftest(CO, c("lag_h", "lead_h"), c("lag_h", "lead_h"),
         "H0: lag_h = lead_h（D1。主効果のみ）"),
@@ -364,7 +470,8 @@ if (p_sym > 0.05)
   cat("  **因果的な履歴効果なら lag だけが効くはずで、lead と等しくなる理由がない。\n",
       " lag ~= lead は滑らかなトレンドとの共変動の署名である。**\n", sep = "")
 cat(sprintf("**lead の同時検定**：4項すべてゼロは p %.4f（%s）。\n", p_lead,
-            if (p_lead < 0.05) "**棄却。プラセボは落ちた**" else "棄却されない"))
+            if (p_lead < 0.05) "**プール式では棄却。本番 R3 では下の両式の表を見る**"
+            else "棄却されない"))
 cat(sprintf("**delta についてのプラセボ**：lead x consol30 = 0 は p %.4f（%s）。\n", p_dlt,
             if (p_dlt < 0.05) "**棄却**" else "**棄却されない。delta については通った**"))
 
@@ -428,7 +535,7 @@ stopifnot(abs(a0 - 0.0015805) < 5e-7)
 cat("検算0 はラグの作り方（§1）。\n")
 
 sv(TAB, "t6_specs"); sv(EX, "t6_lag_lead_coefs"); sv(pl, "t6_placebo")
-sv(FT, "t6_wald_tests")
+sv(FT, "t6_wald_tests"); sv(BOTH, "t6_wald_both_specs"); sv(MECH, "t6_mechanism")
 sv(mv, "t6_delta_moves"); sv(DLT, "t6_distributed_lag"); sv(EXDL, "t6_dl_coefs")
 om <- rbindlist(lapply(FIT, function(x) data.table(
   spec = x$label, year = as.integer(x$keys), w_D = x$wD, delta_t = x$deltas)))
