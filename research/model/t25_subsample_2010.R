@@ -120,7 +120,12 @@ fit_r3 <- function(dat, label) {
   idD <- gx(ms, "D"); idH <- gx(ms, HEAT); idG <- gx(ms, "h_coast"); idF <- gx(ms, "h_forest")
   stopifnot(length(idD) == K, length(idH) == K, length(idG) == K, length(idF) == K)
 
-  M  <- as.data.frame(demean(s[, ..rp], s[, .(city_id, year)]))
+  # demean の既定 tol は 1e-6。これだと Dtil が FE 空間に厳密直交せず、
+  # 恒等式の誤差（本稿の中心的な妥当性検査）がソルバ設定で劣化する。
+  # 14年標本では sum(w_D) が 1 から 1.3e-9 ずれ、誤差が -2.1e-11 になっていた。
+  # tol を締めると sum(w_D)-1 は 1e-14 台、誤差は 1e-16 台になる（指摘1）。
+  M  <- as.data.frame(demean(s[, ..rp], s[, .(city_id, year)],
+                             tol = 1e-10, iter = 10000))
   Dt <- as.numeric(residuals(lm(
           as.formula(paste("D ~", paste(c(slopes, lv, CTRL), collapse = " + "), "- 1")),
           data = M)))
@@ -161,11 +166,31 @@ fit_r3 <- function(dat, label) {
       chi2 = chi2, df = K - 1, p_eq = pchisq(chi2, K - 1, lower.tail = FALSE)))
 }
 
-cat("\n", strrep("=", 78), "\n1. 全標本（2000-2023）と サブサンプル（", CUT, "-2023）\n",
+YMIN <- min(d$year); YMAX <- max(d$year)
+cat("\n", strrep("=", 78), sprintf("\n1. 全標本（%d-%d）と サブサンプル（%d-%d）\n",
+                                   YMIN, YMAX, CUT, YMAX),
     strrep("=", 78), "\n", sep = "")
-F <- fit_r3(d,                 sprintf("全標本 2000-2023"))
-S <- fit_r3(d[year >= CUT],    sprintf("サブ %d-2023", CUT))
-tab <- rbindlist(list(F$row, S$row))
+full <- fit_r3(d,              sprintf("全標本 %d-%d", YMIN, YMAX))
+sub  <- fit_r3(d[year >= CUT], sprintf("サブ %d-%d", CUT, YMAX))
+tab <- rbindlist(list(full$row, sub$row))
+
+# -----------------------------------------------------------------------------
+# 1.5 「理由は曝露の分布である」の数値をここで作る（指摘6。doc §2.2 の表）
+# -----------------------------------------------------------------------------
+ex <- copy(d)[complete.cases(d[, .(log_yield, obs_HD35, consol30, coast, forest,
+                                   GSR_78, APCP_78, city_id, year)])]
+ex[, `:=`(期間 = ifelse(year < CUT, sprintf("%d-%d", YMIN, CUT - 1L),
+                                    sprintf("%d-%d", CUT, YMAX)),
+          D = get(HEAT) * consol30)]
+expo <- ex[, .(n = .N, 市町村 = uniqueN(city_id),
+               平均 = mean(get(HEAT)), sd = sd(get(HEAT)),
+               ゼロ率 = mean(get(HEAT) == 0),
+               D平均 = mean(D), D_sd = sd(D)), by = 期間][order(期間)]
+cat("\n=== 曝露の分布（重みが2000年代に乗らない理由）===\n")
+print(expo[, .(期間, n, 市町村, 平均 = round(平均, 3), sd = round(sd, 3),
+               ゼロ率 = sprintf("%.1f%%", 100 * ゼロ率),
+               D平均 = round(D平均, 4), D_sd = round(D_sd, 4))], row.names = FALSE)
+sv(expo, "t25_exposure_by_period")
 
 cat("\n=== 4項分解を並べる ===\n")
 print(tab[, .(標本, n, 市町村, 年数,
@@ -186,20 +211,24 @@ print(tab[, .(標本, 負の重み = sprintf("%d/%d", 負の重み, 年数),
 # -----------------------------------------------------------------------------
 # 2. 重みの残り方（事前の見込み: omega_2010 + omega_2023 ≈ 0.49 が残る）
 # -----------------------------------------------------------------------------
-omF <- data.table(標本 = F$label, year = as.integer(F$keys), w_D = F$wD, delta_t = F$deltas)
-omS <- data.table(標本 = S$label, year = as.integer(S$keys), w_D = S$wD, delta_t = S$deltas)
+omF <- data.table(標本 = full$label, year = as.integer(full$keys), w_D = full$wD, delta_t = full$deltas)
+omS <- data.table(標本 = sub$label, year = as.integer(sub$keys), w_D = sub$wD, delta_t = sub$deltas)
 om <- rbindlist(list(omF, omS))
-om[, 寄与 := w_D * delta_t / ifelse(標本 == F$label, F$dpool, S$dpool)]
+om[, 寄与 := w_D * delta_t / ifelse(標本 == full$label, full$dpool, sub$dpool)]
 
 keep <- omF[year >= CUT, sum(w_D)]
 cat(sprintf("\n全標本の重みのうち %d年以降に乗っていた分: %.4f（%.1f%%）\n",
             CUT, keep, 100 * keep))
-cat(sprintf("  うち omega_2010 = %.4f、omega_2023 = %.4f（合計 %.4f）\n",
-            omF[year == 2010, w_D], omF[year == 2023, w_D],
-            omF[year %in% c(2010, 2023), sum(w_D)]))
-cat(sprintf("サブ標本では再正規化されて omega_2010 = %.4f、omega_2023 = %.4f（合計 %.4f）\n",
-            omS[year == 2010, w_D], omS[year == 2023, w_D],
-            omS[year %in% c(2010, 2023), sum(w_D)]))
+cat(sprintf("  %d-%d年の%d年分の合計: %.4f（%.1f%%）\n",
+            YMIN, CUT - 1L, CUT - YMIN, 1 - keep, 100 * (1 - keep)))
+# 重みが重い2年は決め打ちにせず、全標本の |w| 上位2年を取る
+TOP <- omF[order(-abs(w_D))][seq_len(2), sort(year)]
+cat(sprintf("  全標本で重みが重い2年は %s。合計 %.4f\n",
+            paste(TOP, collapse = "・"), omF[year %in% TOP, sum(w_D)]))
+for (y in TOP) cat(sprintf("    omega_%d: %.4f（全標本）-> %.4f（サブ）\n",
+                           y, omF[year == y, w_D], omS[year == y, w_D]))
+cat(sprintf("  その2年の合計: %.4f -> %.4f\n",
+            omF[year %in% TOP, sum(w_D)], omS[year %in% TOP, sum(w_D)]))
 
 cat("\n=== 年別の重みと傾き（サブ標本に残る年だけ、両標本を並べる）===\n")
 cmp <- merge(omF[year >= CUT, .(year, w_F = w_D, delta_F = delta_t)],
@@ -217,45 +246,69 @@ cat("\n", strrep("=", 78), "\n3. delta_pool が動いた理由の加法分解（
     strrep("=", 78), "\n", sep = "")
 
 # 主項の3分解
-M_F <- F$main
+M_F <- full$main
 A   <- cmp[, sum(w_F * delta_F)]     # 落ちた年の寄与を抜いただけ（Σw ≠ 1）
 B   <- cmp[, sum(w_S * delta_F)]     # 重みだけ新標本のものに差し替え
-M_S <- S$main
+M_S <- sub$main
 stopifnot(abs(cmp[, sum(w_S * delta_S)] - M_S) < 1e-12)
 
-t_drop <- A   - M_F   # 落ちた年の寄与
-t_wgt  <- B   - A     # 残った年の重みの変化（再正規化を含む）
-t_del  <- M_S - B     # delta_t 自体の変化（＝標本が変わったこと）
+t_drop <- A   - M_F   # 落ちた年が直接出していた寄与
+t_wgt  <- B   - A     # 残った年の重みの変化
+t_del  <- M_S - B     # delta_t 自体の変化
+
+# (b) をさらに割る（指摘3）。(b1) は Σw が 1 に戻るだけの機械的な再正規化、
+# (b2) は標本が変わって Dtil そのものが解き直された分。
+A_norm <- cmp[, sum((w_F / keep) * delta_F)]
+t_renorm <- A_norm - A      # (b1) 機械的な再正規化
+t_resolve <- B - A_norm     # (b2) Dtil の再計算
 
 main3 <- data.table(
-  要因 = c("(a) 2000-09年が落ちた", "(b) 残った年の重みが変わった",
+  要因 = c(sprintf("(a) %d-%d年が直接出していた寄与が消えた", YMIN, CUT - 1L),
+           "(b) 残った年の重みが変わった",
+           "    (b1) うち 機械的な再正規化（Σw を 1 に戻す分）",
+           "    (b2) うち Dtil が解き直された分",
            "(c) 各年の delta_t 自体が変わった", "合計（主項の変化）"),
-  値 = c(t_drop, t_wgt, t_del, M_S - M_F))
-main3[, `対delta_pool全標本` := 値 / F$dpool]
+  値 = c(t_drop, t_wgt, t_renorm, t_resolve, t_del, M_S - M_F))
+main3[, `対delta_pool全標本` := 値 / full$dpool]
 cat(sprintf("\n主項: %s（全標本）-> %s（サブ）\n", num(M_F), num(M_S)))
 print(main3[, .(要因, 値 = num(値), 対delta_pool全標本 = pct(`対delta_pool全標本`))],
       row.names = FALSE)
-cat(sprintf("  検算: (a)+(b)+(c) - (M_S - M_F) = %s\n",
-            formatC(t_drop + t_wgt + t_del - (M_S - M_F), format = "e", digits = 1)))
+cat(sprintf("  検算: (a)+(b)+(c) - (M_S - M_F) = %s、(b1)+(b2) - (b) = %s\n",
+            formatC(t_drop + t_wgt + t_del - (M_S - M_F), format = "e", digits = 1),
+            formatC(t_renorm + t_resolve - t_wgt, format = "e", digits = 1)))
+cat(sprintf(paste0("  【指摘3への対応】(a)(b)(c) はすべて「%d-%d年を落とした」ことの",
+                   "結果である。\n    唯一の介入は年の除去であって、(b)(c) はその",
+                   "作用経路である。\n    しかも (b) のうち機械的な再正規化は %.1f%% ",
+                   "にすぎず、残り %.1f%% は Dtil の解き直しである。\n"),
+            YMIN, CUT - 1L, 100 * t_renorm / full$dpool, 100 * t_resolve / full$dpool))
 
 # delta_pool 全体の分解（主項の変化 ＋ 各汚染項の変化）
 full4 <- data.table(
   要因 = c("主項の変化", "汚染 heat の変化", "汚染 coast の変化", "汚染 forest の変化",
            "合計（delta_pool の変化）"),
-  値 = c(M_S - M_F, S$cH - F$cH, S$cG - F$cG, S$cF - F$cF, S$dpool - F$dpool))
-full4[, `対delta_pool全標本` := 値 / F$dpool]
+  値 = c(M_S - M_F, sub$cH - full$cH, sub$cG - full$cG, sub$cF - full$cF, sub$dpool - full$dpool))
+full4[, `対delta_pool全標本` := 値 / full$dpool]
 cat(sprintf("\ndelta_pool: %s（全標本）-> %s（サブ）、変化 %.1f%%\n",
-            num(F$dpool), num(S$dpool), 100 * (S$dpool / F$dpool - 1)))
+            num(full$dpool), num(sub$dpool), 100 * (sub$dpool / full$dpool - 1)))
 print(full4[, .(要因, 値 = num(値), 対delta_pool全標本 = pct(`対delta_pool全標本`))],
       row.names = FALSE)
 cat(sprintf("  検算: 4項の和 - (dpool_S - dpool_F) = %s\n",
-            formatC(sum(full4$値[1:4]) - (S$dpool - F$dpool), format = "e", digits = 1)))
+            formatC(sum(full4$値[1:4]) - (sub$dpool - full$dpool), format = "e", digits = 1)))
 
-cat(sprintf(paste0("\n【読み】delta_pool は %s -> %s（%.1f%%）。主項の変化 %s のうち、\n",
-                   "  落ちた年 %s / 重みの変化 %s / delta_t の変化 %s。\n",
-                   "  **単一の数値で「サブ標本では %s だった」と書くと、この3つが混ざる。**\n"),
-            num(F$dpool), num(S$dpool), 100 * (S$dpool / F$dpool - 1),
-            num(M_S - M_F), num(t_drop), num(t_wgt), num(t_del), num(S$dpool)))
+cat(sprintf(paste0("\n【読み】delta_pool は %s -> %s（%.1f%%）。これは全部「%d-%d年を",
+                   "落とした」ことの結果である。\n  分解が言うのは**どの経路で効いたか**",
+                   "であって、原因の分割ではない:\n",
+                   "    落ちた年が直接出していた寄与 %s（%.1f%%）\n",
+                   "    残った年の重みの変化           %s（%.1f%%。うち機械的な再正規化は %.1f%%）\n",
+                   "    各年の delta_t の変化          %s（%.1f%%）\n",
+                   "  → **符号の逆な年を取り除いたから動いたのではなく、重みが",
+                   "再集中し\n     各年の飽和推定値が動いたから動いた。**\n",
+                   "  **単一の数値で「サブ標本では %s だった」と書くと、この経路が見えない。**\n"),
+            num(full$dpool), num(sub$dpool), 100 * (sub$dpool / full$dpool - 1),
+            YMIN, CUT - 1L,
+            num(t_drop), 100 * t_drop / full$dpool,
+            num(t_wgt), 100 * t_wgt / full$dpool, 100 * t_renorm / full$dpool,
+            num(t_del), 100 * t_del / full$dpool, num(sub$dpool)))
 
 sv(tab, "t25_decomp"); sv(om, "t25_omega"); sv(cmp, "t25_year_compare")
 sv(rbindlist(list(main3[, .(区分 = "主項の3分解", 要因, 値, 対delta_pool全標本 = `対delta_pool全標本`)],
