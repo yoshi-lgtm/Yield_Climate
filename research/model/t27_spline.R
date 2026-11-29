@@ -128,20 +128,23 @@ cat(sprintf("標本 %d行 / %d市町村 / %d年。HD35 平均 %.3f 日、中央�
 cat(sprintf("節点 = %s 日（**事前指定。outline §7.3 が「ビンの切れ目に合わせる」と指定**）\n",
             paste(KNOT, collapse = ", ")))
 seg <- c(0, KNOT, Inf)
-sg <- rbindlist(lapply(seq_len(length(seg) - 1), function(m) {
+# **`sg` は L85 で標準偏差スカラーに使っている。** 区間表は `segt` と別名にする
+# （2026年11月29日の `/code-review` 所見6。T23 の所見10 で `G` → `CMB` と直したのと同じ罠：
+#  PART 4 を PART 1 より前に動かした途端に `$ operator is invalid for atomic vectors` になる）。
+segt <- rbindlist(lapply(seq_len(length(seg) - 1), function(m) {
   i <- s$h >= seg[m] & s$h < seg[m + 1]
   data.table(区間 = sprintf("[%g, %s)", seg[m],
                             if (is.infinite(seg[m+1])) "Inf" else seg[m+1]),
              n = sum(i), 標本比 = mean(i), 市町村数 = uniqueN(s$city_id[i]),
              年数 = uniqueN(s$gkey[i]), 平均h = mean(s$h[i]))
 }))
-print(sg[, .(区間, n, 標本比 = sprintf("%.1f%%", 100 * 標本比), 市町村数, 年数,
-             平均h = round(平均h, 2))], row.names = FALSE)
-cat(sprintf("\n→ **節点を4つ以上置く余地はない**（§7.3）。最上位区間 [11, Inf) は %d行（%.1f%%）で、\n",
-            sg[.N, n], 100 * sg[.N, 標本比]))
+print(segt[, .(区間, n, 標本比 = sprintf("%.1f%%", 100 * 標本比), 市町村数, 年数,
+               平均h = round(平均h, 2))], row.names = FALSE)
+cat(sprintf("\n→ **節点を4つ以上置く余地はない**（§7.3）。最上位区間 %s は %d行（%.1f%%）で、\n",
+            segt[.N, 区間], segt[.N, n], 100 * segt[.N, 標本比]))
 cat(sprintf("  これを割ると1区間が %d行程度になる。h は非負整数・中央値 %.0f・ゼロ率 %.1f%% である。\n",
-            sg[.N, n] %/% 2, median(s$h), 100 * mean(s$h == 0)))
-sv(sg, "t27_segments")
+            segt[.N, n] %/% 2, median(s$h), 100 * mean(s$h == 0)))
+sv(segt, "t27_segments")
 
 # =============================================================================
 # 2. 5スペックと検算
@@ -166,9 +169,13 @@ cf <- coef(MOD$spl); sd_ <- se(MOD$spl)
 spc <- rbindlist(lapply(c(SPL, splnm("c")), function(v) data.table(
   変数 = v, 係数 = unname(cf[v]), se = unname(sd_[v]),
   t = unname(cf[v] / sd_[v]))))
-spc[, 意味 := c("h の勾配（[0,3) 区間）",
-                sprintf("3日で折れる量"), sprintf("6日で折れる量"), sprintf("11日で折れる量"),
-                "整備率交差の勾配（[0,3)）", "同 3日の折れ", "同 6日の折れ", "同 11日の折れ")]
+# **ラベルは KNOT から作る。** 節点の*位置*を変えたときに保存 CSV のラベルだけが
+# 黙って古くなるのを防ぐ（2026年11月29日の `/code-review` 所見5。行数が変わる場合しか
+# エラーにならないので、リテラルだと検出されない）。
+spc[, 意味 := c(sprintf("h の勾配（[0, %g) 区間）", KNOT[1]),
+                sprintf("%g日で折れる量", KNOT),
+                sprintf("整備率交差の勾配（[0, %g)）", KNOT[1]),
+                sprintf("同 %g日の折れ", KNOT))]
 print(spc[, .(変数, 意味, 係数 = round(係数, 7), t = round(t, 2))], row.names = FALSE)
 sv(spc, "t27_spline_coefs")
 
@@ -282,10 +289,29 @@ cat(sprintf("列 %d 本、rank %d（%s）\n", ncol(X2), q2$rank,
 w1 <- vapply(sprintf("Y_sp1_%s", keys), function(v) sum(Dtil * MM2[, v]) / den, 0)
 cat(sprintf("sum_t w(Y_sp1_t) = %.12f（|誤差| %.1e）\n", sum(w1), abs(sum(w1) - 1)))
 stopifnot(abs(sum(w1) - 1) < 1e-9)
-cat("→ **節点を固定すれば、関数形をスプラインにしても年の分割 sum_t w_t = 1 は生きる。**\n")
-cat("  これが §7.3 の「恒等式も sum w = 1 も生きる」の実体である。ペナルティを\n")
-cat("  入れると b がデータ依存の縮小を受けるので、この等式自体は残るが\n")
-cat("  **b が『その年の係数』でなくなるため、重み x 係数の読みが壊れる。**\n")
+# **この等式は落ちない。** sum_t Y_sp1_t == D が恒等的に成り立ち、Dtil は FE の張る空間に
+# 直交するので、sum_t w(Y_sp1_t) = Dtil'Dtil/den = 1 は**節点の位置・ランク・ペナルティの
+# 有無に関係なく真**である。したがって上の stopifnot は「スプラインでも sum w = 1 が生きる」
+# ことの証拠ではなく、恒等式の確認にすぎない（2026年11月29日の `/code-review` 所見4）。
+cat(sprintf("  （sum_t Y_sp1_t == D の最大乖離 %.1e。**これが 0 なら sum_t w = 1 は射影の\n",
+            max(abs(rowSums(as.matrix(s[, sprintf("Y_sp1_%s", keys), with = FALSE])) - s$D))))
+cat("   性質から自動的に成り立つので、この等式自体は何も検証していない。**）\n")
+# §7.3 が licence したいのは「重み x 係数」の読みで、それは b が識別されるときだけ成り立つ。
+# だから結論はランク条件でゲートする。
+if (q2$rank == ncol(X2)) {
+  cat("→ **節点を固定すれば、関数形をスプラインにしても年の分割 sum_t w_t = 1 は生き、\n")
+  cat("  b が識別されるので「重み x 係数」として読める。** これが §7.3 の「恒等式も\n")
+  cat("  sum w = 1 も生きる」の実体である。ペナルティを入れると b がデータ依存の縮小を\n")
+  cat("  受けるので、等式自体は残るが**b が『その年の係数』でなくなり読みが壊れる。**\n")
+} else {
+  cat(sprintf("→ **この標本では年 x スプラインはランク落ちする（%d列 / rank %d、%d本落ち）。**\n",
+              ncol(X2), q2$rank, ncol(X2) - q2$rank))
+  cat("  sum_t w(Y_sp1_t) = 1 は上の恒等式から自動的に成り立つが、**b が識別されないので\n")
+  cat("  「重み x 係数」の読みは成り立たない。** §7.3 の「sum w = 1 も生きる」は形式的には\n")
+  cat("  正しいが、**この標本では年別の用量反応曲線としては読めない**（= §0.6）。\n")
+  cat("  なおペナルティを入れると b がデータ依存の縮小を受けるので、フルランクであっても\n")
+  cat("  **b が『その年の係数』でなくなり、重み x 係数の読みが壊れる。**\n")
+}
 sv(rbind(cmp[, .(項目 = 成分, 値 = 寄与, 比)],
          data.table(項目 = "delta_pool", 値 = dpool, 比 = 1),
          data.table(項目 = "恒等式の誤差", 値 = id_err, 比 = NA_real_),
@@ -413,11 +439,28 @@ print(ff[, .(Q, bin = pct(値_bin), t_bin = round(t_bin, 2),
              spl = pct(値_spl), t_spl = round(t_spl, 2),
              集約 = pct(集約))],
       row.names = FALSE)
-nsig <- gp[項 == "関数形の誤り" & abs(t) > 1.96, .N]
-cat(sprintf("\n→ **関数形の誤りが有意なのは 9通り（3形 x 3Q）のうち %d通りだけ**で、\n", nsig))
-cat("  いずれも**用量ビン**である。**二次とスプラインではどの Q でも非有意になる。**\n")
+# **帰属は gp から導く。** 節点や BRK を動かした感応性タスク（§3.2）では有意になる形が
+# 変わりうるので、「いずれもビンである」をリテラルで書くと数えた件数と矛盾した文が出る
+# （2026年11月29日の `/code-review` 所見3）。
+ffd <- gp[項 == "関数形の誤り"]
+nall <- nrow(ffd); nsig <- ffd[abs(t) > 1.96, .N]
+sig_j <- ffd[abs(t) > 1.96, sort(unique(用量))]
+ns_j  <- setdiff(c("bin", "quad", "spl"), sig_j)
+JLAB <- c(bin = "用量ビン", quad = "二次", spl = "区分線形スプライン")
+cat(sprintf("\n→ **関数形の誤りが有意なのは %d通り（3形 x %dQ）のうち %d通りだけ**で、\n",
+            nall, length(QS), nsig))
+if (nsig == 0) {
+  cat("  **どの形・どの Q でも有意にならない。**\n")
+} else {
+  cat(sprintf("  %s%s**である。%s\n",
+              if (length(sig_j) == 1) "いずれも**" else "有意になる形は**",
+              paste(JLAB[sig_j], collapse = "・"),
+              if (length(ns_j) == 0) "" else
+                sprintf("**%sではどの Q でも非有意になる。**",
+                        paste(JLAB[ns_j], collapse = "と"))))
+}
 cat("  T23 が「関数形の誤りが集約の誤りを支配する」と書けたのは用量ビンを使ったからで、\n")
-cat("  **許容される3形のうち2形ではその支配が出ない。**\n")
+cat(sprintf("  **許容される3形のうち %d形ではその支配が出ない。**\n", length(ns_j)))
 sv(gp, "t27_funcform_gap")
 
 # =============================================================================
@@ -430,12 +473,33 @@ cum <- function(pre) {
   v <- bsp[paste0(pre, SPL)]
   cumsum(v)
 }
-gr <- data.table(区間 = sg$区間, n = sg$n,
-                 `dm/dh` = cum(""), `d2m/dh dc` = cum("c"),
+# **cum("") はスプライン主効果だけの累積和＝修飾変数がすべて 0 の自治体の勾配である。**
+# coast・forest は市町村単位で平均0に標準化してあるので落としてもほぼ無害だが、
+# **consol30 は生のままで標本平均が 0.367 ある**ので、cum("") は代表的な自治体の勾配では
+# ない。両方並べる（2026年11月29日の `/code-review` 所見2。修飾=0 だけ見ると最上位区間の
+# 符号を取り違える）。
+mbar <- c(c = mean(s$consol30), k = mean(s$coast), f = mean(s$forest))
+cat(sprintf("修飾変数の標本平均：consol30 %.4f、coast %.4f、forest %.4f\n",
+            mbar[["c"]], mbar[["k"]], mbar[["f"]]))
+gr <- data.table(区間 = segt$区間, n = segt$n,
+                 `dm/dh (修飾=0)` = cum(""),
+                 `dm/dh (標本平均)` = cum("") + mbar[["c"]] * cum("c") +
+                                      mbar[["k"]] * cum("k") + mbar[["f"]] * cum("f"),
+                 `d2m/dh dc` = cum("c"),
                  `d2m/dh dcoast` = cum("k"), `d2m/dh dforest` = cum("f"))
-print(gr[, .(区間, n, `dm/dh` = round(`dm/dh`, 7),
+print(gr[, .(区間, n, `dm/dh (修飾=0)` = round(`dm/dh (修飾=0)`, 7),
+             `dm/dh (標本平均)` = round(`dm/dh (標本平均)`, 7),
              `d2m/dh dc` = round(`d2m/dh dc`, 7),
              `d2m/dh dcoast` = round(`d2m/dh dcoast`, 7))], row.names = FALSE)
+g0 <- gr$`dm/dh (修飾=0)`; gm <- gr$`dm/dh (標本平均)`; nL <- length(g0)
+cat(sprintf("\n→ 最上位区間 %s の dm/dh：修飾=0 で %+.5f、標本平均で %+.5f。\n",
+            segt[.N, 区間], g0[nL], gm[nL]))
+cat(sprintf("  %s\n", if (sign(g0[nL]) != sign(gm[nL]))
+  sprintf("**符号が変わる。「最上位区間で平ら／被害が飽和」は修飾=0 の読みにすぎず、標本平均では %s。**",
+          if (gm[nL] > 0) "最上位区間が正（しかも全区間で最大の正値）になる" else "負のまま大きい")
+  else "**符号は変わらない。**"))
+cat(sprintf("  標本平均での4区間：%s\n",
+            paste(sprintf("%+.5f", gm), collapse = ", ")))
 sv(gr, "t27_gradients")
 
 # 整備率方向の符号反転：区間ごとの cumsum の符号が変わるところ
@@ -473,11 +537,15 @@ wald <- function(m, nms) {
 }
 KNOTV <- SPL[-1]                       # sp2, sp3, sp4（折れの量）
 WT <- rbindlist(list(
-  cbind(検定 = "折れ 3本すべて = 0（h 主効果方向）", wald(MOD$spl, KNOTV)),
-  cbind(検定 = "折れ 3本すべて = 0（**整備率方向**）", wald(MOD$spl, paste0("c", KNOTV))),
-  cbind(検定 = "折れ 3本すべて = 0（coast 方向）", wald(MOD$spl, paste0("k", KNOTV))),
-  cbind(検定 = "折れ 3本すべて = 0（forest 方向）", wald(MOD$spl, paste0("f", KNOTV))),
-  cbind(検定 = "折れ 12本すべて = 0（**線形で足りるか**）",
+  cbind(検定 = sprintf("折れ %d本すべて = 0（h 主効果方向）", length(KNOTV)),
+        wald(MOD$spl, KNOTV)),
+  cbind(検定 = sprintf("折れ %d本すべて = 0（**整備率方向**）", length(KNOTV)),
+        wald(MOD$spl, paste0("c", KNOTV))),
+  cbind(検定 = sprintf("折れ %d本すべて = 0（coast 方向）", length(KNOTV)),
+        wald(MOD$spl, paste0("k", KNOTV))),
+  cbind(検定 = sprintf("折れ %d本すべて = 0（forest 方向）", length(KNOTV)),
+        wald(MOD$spl, paste0("f", KNOTV))),
+  cbind(検定 = sprintf("折れ %d本すべて = 0（**線形で足りるか**）", 4 * length(KNOTV)),
         wald(MOD$spl, c(KNOTV, paste0("c", KNOTV), paste0("k", KNOTV),
                         paste0("f", KNOTV))))))
 print(WT[, .(検定, 自由度, chi2 = round(chi2, 2), p_chi2 = round(p_chi2, 4),
@@ -492,8 +560,20 @@ hr("6. スプラインは二次とビンのどちらに近いか")
 # 入れ子ではないので検定にならない。theta の距離と、当てはめ値の相関で見る。
 fitv <- vapply(JS, function(j) drop(SP[[j]]$X %*% SP[[j]]$b), numeric(N))
 cm <- cor(fitv[, c("year", "bin", "quad", "spl")])
-cat("当てはめ値の相関（FE 除去後）：\n")
+cat("当てはめ値の相関（FE 除去後、**全項**）：\n")
 print(round(cm, 4))
+cat("  ↑ lv（年 x 修飾 69本）と CTRL は**全スペックが共有する**ので、この相関は\n")
+cat("  共通成分で上げ底されている。**関数形の形の近さは熱ブロックだけで測る**\n")
+cat("  （2026年11月29日の `/code-review` 所見7）。\n")
+hcol <- lapply(RSET, function(r) setdiff(r, c(lv, CTRL)))
+fith <- vapply(JS, function(j) drop(SP[[j]]$X[, hcol[[j]], drop = FALSE] %*%
+                                      SP[[j]]$b[hcol[[j]]]), numeric(N))
+cmh <- cor(fith[, c("year", "bin", "quad", "spl")])
+cat("\n当てはめ値の相関（**熱ブロックのみ**。lv・CTRL を除く。こちらを読む）：\n")
+print(round(cmh, 4))
+cat(sprintf("\n→ 熱ブロックで spl–quad %.4f 対 spl–bin %.4f（差 %.4f）。全項では %.4f 対 %.4f（差 %.4f）。\n",
+            cmh["spl", "quad"], cmh["spl", "bin"], cmh["spl", "quad"] - cmh["spl", "bin"],
+            cm["spl", "quad"], cm["spl", "bin"], cm["spl", "quad"] - cm["spl", "bin"]))
 dd <- rbindlist(lapply(names(QS), function(q) {
   th <- TH[[paste(q, DMAIN)]]$theta
   data.table(Q = q,
@@ -508,6 +588,7 @@ print(dd[, .(Q, `|spl - bin|` = pct(`|spl - bin|`), `|spl - quad|` = pct(`|spl -
              `|spl - year|` = pct(`|spl - year|`), 近いのは)], row.names = FALSE)
 sv(dd, "t27_distance")
 sv(as.data.table(cm, keep.rownames = "spec"), "t27_fit_cor")
+sv(as.data.table(cmh, keep.rownames = "spec"), "t27_fit_cor_heat")
 
 hr("検算まとめ")
 cat(sprintf("検算1 手組み vs fixest：係数 最大 %.1e、se 最大 %.1e（7本）\n",
@@ -516,11 +597,45 @@ cat(sprintf("検算2 恒等式の誤差 %.1e、|w(csp1) - 1| %.1e、|sum_t w(Y_s
             id_err, abs(wD[["csp1"]] - 1), abs(sum(w1) - 1)))
 cat(sprintf("検算3 プール式の D が fixest と一致：%.1e\n",
             abs(dpool - coef(MOD$pool)["D"])))
-# 検算4：theta の対角が、スプライン単独の線形結合の se と一致するか（独立経路）
+# 検算4：theta の対角と、スプライン単独の線形結合の se の整合性。
+# **これは独立経路ではない。** qf("spl", a4) は ssc * sum((Sg %*% (Rinv %*% a4))^2) に
+# 展開され、TH[[...]]$V["spl","spl"] も同じ Rinv・Sg・ssc から同じ式で作られる。だから
+# 誤差が 1e-17 ではなく**リテラルに 0.0e+00** になる。Rinv の行が置換されていても
+# （T23 所見11 が guard を足した失敗）、ssc が誤った K_FE を使っていても、両辺が同じだけ
+# 狂うので落ちない。**独立な裏づけは検算5 が与える**（2026年11月29日の `/code-review` 所見1）。
 a4 <- TH[[paste("Q_hist", DMAIN)]]$a$spl
 se4 <- sqrt(qf("spl", a4))
 se4b <- sqrt(TH[[paste("Q_hist", DMAIN)]]$V["spl", "spl"])
-cat(sprintf("検算4 theta^spl の se：積み上げ %.9f 対 二次形式 %.9f（誤差 %.1e）\n",
+cat(sprintf("検算4 theta^spl の se：qf 経路 %.9f 対 V の対角 %.9f（誤差 %.1e）\n",
             se4b, se4, abs(se4b - se4)))
+cat("  ↑ **同一式の整合性確認であって独立検証ではない**（誤差が 0.0e+00 なのがその証拠）。\n")
 stopifnot(abs(se4b - se4) < 1e-12)
+
+# 検算5：**独立経路。** fixest 自身の coef / vcov から theta と se を組み直す。
+# 手組み（qr + 積み上げ sandwich）とは Rinv も Sg も ssc も共有しないので、スプラインの
+# theta と se をここではじめて独立に裏づける。**T23 の検算5 を復活させたもの**（T27 初版は
+# これを落としていたため、新しい spl の theta と se だけ独立検証がなかった。検算1 は
+# 単一係数7本しか見ておらず、arows ベースの線形結合は通っていない）。
+chk5 <- rbindlist(lapply(names(QS), function(q) rbindlist(lapply(DELTAS, function(Dl) {
+  i <- QS[[q]]; r <- TH[[paste(q, Dl)]]
+  rbindlist(lapply(JS, function(j) {
+    a  <- colMeans(arows(j, Dl)[i, , drop = FALSE]); nm <- names(a)
+    cf <- coef(MOD[[j]]); V <- vcov(MOD[[j]])
+    stopifnot(all(nm %in% names(cf)), all(nm %in% rownames(V)))
+    th_f <- sum(a * cf[nm]); se_f <- sqrt(drop(t(a) %*% V[nm, nm] %*% a))
+    data.table(Q = q, Delta = Dl, spec = j, theta_fixest = th_f,
+               theta_hand = r$theta[[j]], se_fixest = se_f,
+               se_hand = sqrt(diag(r$V))[[j]],
+               err_th = abs(th_f - r$theta[[j]]) / pmax(abs(th_f), 1e-12),
+               err_se = abs(se_f - sqrt(diag(r$V))[[j]]) / se_f)
+  }))
+}))))
+cat(sprintf("検算5 **独立経路**（fixest の coef/vcov から組み直す。%d通り）：\n", nrow(chk5)))
+cat(sprintf("  全スペック：theta の相対誤差 最大 %.1e、se の相対誤差 最大 %.1e\n",
+            max(chk5$err_th), max(chk5$err_se)))
+cat(sprintf("  **spl のみ：theta %.1e、se %.1e**\n",
+            max(chk5[spec == "spl", err_th]), max(chk5[spec == "spl", err_se])))
+stopifnot(max(chk5$err_th) < 1e-9, max(chk5$err_se) < 1e-8)
+cat("  → **スプラインの theta と se が、Rinv・Sg・ssc を共有しない経路で裏づけられた。**\n")
+sv(chk5, "t27_check5")
 cat("\n完了。\n")
