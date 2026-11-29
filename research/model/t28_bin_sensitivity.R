@@ -92,9 +92,18 @@ SCH <- list(
 )
 SKEY <- names(SCH)
 BASE <- "A"                              # T22・T23・T27 と同一の切り方
+# §0.1 が分けた2つのダイヤル。**混ぜて「切り方の幅」と呼ばない**（レビュー所見）。
+DIAL_GRAIN <- "B"   # 粒度：正のビンを2本に潰す（自由度が落ちる）
+DIAL_EDGE  <- "D"   # 境界位置：ビン本数・自由度は BASE と同じで切れ目だけ動かす
+stopifnot(BASE %in% SKEY, DIAL_GRAIN %in% SKEY, DIAL_EDGE %in% SKEY)
 
 # BRK -> 節点（内側の切れ目 + 1）。outline §7.3 の指定で選択の余地はない。
-knot_of <- function(brk) brk[3:(length(brk) - 1)] + 1
+# **内側の切れ目が無い切り方では黙って Inf を返さず、ここで落とす。**
+knot_of <- function(brk) {
+  int <- brk[-c(1, 2, length(brk))]
+  stopifnot(length(int) >= 1, all(is.finite(int)))
+  int + 1
+}
 # BRK -> ビンのラベル（h は非負整数なので (lo, hi] は整数区間 [lo+1, hi]）
 blab_of <- function(brk) {
   lo <- brk[-length(brk)] + 1; hi <- brk[-1]
@@ -213,8 +222,16 @@ for (k in SKEY) {
   for (b in sc$blab) {
     ind <- as.integer(hbv == b)
     cols <- c(D = "SD", h = "Sh", G = "SG", F_ = "SF")
-    nz <- sum(abs(s$D * ind)) > 0
-    if (!nz) next
+    # SD は D の分割、Sh/SG/SF は h の分割。**両者のゼロ判定が食い違うビンが
+    # あると h・G・F_ が span(Rdose) から外れ、恒等式が診断なしで壊れる。**
+    # 現データでは b0 のみが両方ゼロで一致するが、将来ずれたらここで落とす。
+    nzD <- sum(abs(s$D * ind)) > 0
+    nzh <- sum(abs(s$h * ind)) > 0
+    if (nzh != nzD)
+      stop(sprintf(paste0("%s ビン %s：h と D のゼロ判定が食い違う（h %s / D %s）。",
+                          "このビンは consol30 が全観測でゼロなので、SD 列だけを",
+                          "落とす実装に分ける必要がある。"), k, b, nzh, nzD))
+    if (!nzD) next
     for (vv2 in names(cols))
       set(s, j = sprintf("%s_%s_%s", k, cols[[vv2]], b), value = s[[vv2]] * ind)
     bdose <- c(bdose, b)
@@ -362,6 +379,11 @@ WD <- rbindlist(lapply(SKEY, function(k) {
 WD[, 判定 := ifelse(is.na(p_F), "検定不能", ifelse(p_F < 0.05, "**棄却**", "棄却されない"))]
 print(WD[, .(切り方, 正のビン数, 自由度, chi2 = round(chi2, 2), p_chi2 = round(p_chi2, 5),
              F値 = round(F値, 2), p_F = round(p_F, 5), 判定)], row.names = FALSE)
+cat("  **F値 = chi2 / 自由度 なので、自由度の違う切り方の間で F値 の大小を\n")
+cat("  「検出力」として読んではならない。** 証拠の強さは chi2 と p_F で比べる。\n")
+cat(sprintf("  %s\n", paste(sprintf("%s：自由度 %d、chi2 %.2f、p_F %.5f",
+                                     WD$切り方, WD$自由度, WD$chi2, WD$p_F),
+                             collapse = " ／ ")))
 sv(WD, "t28_homogeneity")
 
 # ----- 節点の同時ゼロ検定（スプライン側。T27 §0.2 を切り方ごとに）-----------
@@ -389,6 +411,9 @@ KT <- rbindlist(lapply(SKEY, function(k) {
     cbind(切り方 = k, 節点 = paste(sc$knot, collapse = "/"),
           検定 = sprintf("折れ %d本 = 0（coast 方向）", length(kv)),
           wald_zero(MODS[[k]], sprintf("%s_k%s", k, kv))),
+    cbind(切り方 = k, 節点 = paste(sc$knot, collapse = "/"),
+          検定 = sprintf("折れ %d本 = 0（forest 方向）", length(kv)),
+          wald_zero(MODS[[k]], sprintf("%s_f%s", k, kv))),
     cbind(切り方 = k, 節点 = paste(sc$knot, collapse = "/"),
           検定 = sprintf("折れ %d本すべて = 0（**線形で足りるか**）", length(allk)),
           wald_zero(MODS[[k]], allk))))
@@ -561,29 +586,53 @@ chkA <- rbindlist(lapply(SKEY, function(k) {
                手組みse = sqrt(qfj(a)), fixestse = unname(se(MODK[[k]][[j]])[v]))
   }))
 }))
+# **用量軸飽和も必ず含める。** 看板の delta_b・se_b・w は PART 2 の手組み
+# （mkSP + qf）経路だけから出ており、恒等式と chi2 は sc$bdose の順序が
+# 入れ替わっても通ってしまう。fixest と突き合わせればラベルのずれで落ちる。
+chkA <- rbind(chkA, rbindlist(lapply(SKEY, function(k) {
+  sc <- SCH[[k]]; sp <- SPD[[k]]
+  qfd <- function(aa) { zz <- drop(sp$Rinv %*% aa); sp$ssc * sum((sp$Sg %*% zz)^2) }
+  rbindlist(lapply(sc$bdose, function(b) {
+    v <- sprintf("%s_SD_%s", k, b)
+    a <- as.numeric(sc$Rdose == v); stopifnot(sum(a) == 1)
+    data.table(切り方 = k, スペック = "dose", 係数 = v,
+               手組み = sum(a * sp$b), fixest = unname(coef(MODD[[k]])[v]),
+               手組みse = sqrt(qfd(a)), fixestse = unname(se(MODD[[k]])[v]))
+  }))
+})))
 chkA[, `:=`(誤差_b = abs(手組み - fixest) / abs(fixest),
             誤差_se = abs(手組みse - fixestse) / fixestse)]
 cat(sprintf("検算A 手組み vs fixest（%d本）：係数の相対誤差 最大 %.1e、se 最大 %.1e\n",
             nrow(chkA), max(chkA$誤差_b), max(chkA$誤差_se)))
-stopifnot(all(chkA$誤差_b < 1e-8), all(chkA$誤差_se < 1e-8))
+cat(sprintf("       うち**用量軸飽和 %d本**（看板の delta_b の出所）：係数 %.1e、se %.1e\n",
+            chkA[スペック == "dose", .N], max(chkA[スペック == "dose", 誤差_b]),
+            max(chkA[スペック == "dose", 誤差_se])))
+stopifnot(all(chkA$誤差_b < 1e-8), all(chkA$誤差_se < 1e-8),
+          chkA[スペック == "dose", .N] == sum(vapply(SKEY, function(k)
+            length(SCH[[k]]$bdose), 0L)))
 
-# --- 検算B：切り方に依らないはずの量が本当に動かないか（**落ちうる**）-----
-# pool / year / quad は BRK を含まないので theta も se も一致しなければならない。
-# **これは落ちうる検算である**：列の前置きを間違えて bin の列が pool 式に
-# 混ざれば即座に壊れる。
-inv <- TT[key_ %in% c("pool", "year", "quad")]
-invw <- dcast(inv, Q + Delta + key_ ~ 切り方, value.var = "theta")
-errB <- max(abs(invw[[BASE]] - invw[[setdiff(SKEY, BASE)[1]]]),
-            abs(invw[[BASE]] - invw[[setdiff(SKEY, BASE)[2]]]))
-invs <- dcast(inv, Q + Delta + key_ ~ 切り方, value.var = "se")
-errBs <- max(abs(invs[[BASE]] - invs[[setdiff(SKEY, BASE)[1]]]),
-             abs(invs[[BASE]] - invs[[setdiff(SKEY, BASE)[2]]]))
-agg <- dcast(GP[項 == "集約の誤り" & 用量 == "bin"], Q ~ 切り方, value.var = "値")
-errAgg <- max(abs(agg[[BASE]] - agg[[setdiff(SKEY, BASE)[1]]]),
-              abs(agg[[BASE]] - agg[[setdiff(SKEY, BASE)[2]]]))
-cat(sprintf("検算B 切り方に依らない量の不変性（**落ちうる**）：theta %.1e、se %.1e、集約の誤り %.1e\n",
-            errB, errBs, errAgg))
-stopifnot(errB < 1e-12, errBs < 1e-12, errAgg < 1e-12)
+# --- 検算B：切り方に依らない量の不変性（**自動。検算ではない**）------------
+# **これは落ちうる検算ではない**（初稿はそう書いていた。レビューで撤回）。
+# RSET_of(k) の pool/year/quad は R_pool/R_year/R_quad をそのまま返し、k にも
+# BRK にも依存しない。arows_of(k, j, Dl) も pool/year/quad の枝では k を使わ
+# ない。つまり3本は切り方をまたいで**同一のオブジェクト**であり、誤差は構造
+# から literal に 0.0e+00 になる。**列の前置きを誤っても壊れない**（3本は切り
+# 方固有の列名を一度も参照しないので、混ざりようがない）。
+# **落ちうる版は検算E** である（同じ3本の theta を T27 の独立な出力と突き合わ
+# せる）。以下は構造の表明に留める。T27 所見4（sum_b w_b = 1）と同じ扱い。
+inv  <- TT[key_ %in% c("pool", "year", "quad")]
+mxdev <- function(d) { sk <- intersect(SKEY, names(d))
+  max(vapply(sk, function(kk) max(abs(d[[kk]] - d[[BASE]])), 0)) }
+errB   <- mxdev(dcast(inv, Q + Delta + key_ ~ 切り方, value.var = "theta"))
+errBs  <- mxdev(dcast(inv, Q + Delta + key_ ~ 切り方, value.var = "se"))
+errAgg <- mxdev(dcast(GP[項 == "集約の誤り" & 用量 == "bin"], Q ~ 切り方,
+                      value.var = "値"))
+cat(sprintf("検算B 切り方に依らない量の不変性（**自動。構造から 0 になるので検算ではない**）：\n"))
+cat(sprintf("       theta %.1e、se %.1e、集約の誤り %.1e（%d切り方すべてを比較）\n",
+            errB, errBs, errAgg, length(SKEY)))
+cat("       -> **literal に 0.0e+00 であること自体が「自動」の徴**である（T27 所見4）。\n")
+cat("       -> 落ちうる版は**検算E**（同じ3本を T27 の独立な出力と突き合わせる）。\n")
+stopifnot(errB == 0, errBs == 0, errAgg == 0)
 
 # --- 検算C：用量軸の恒等式（**落ちうる**）／sum_b w_b = 1（**自動**）-------
 cat(sprintf("検算C 用量軸の恒等式（**落ちうる**）：誤差 最大 %.1e\n",
@@ -628,7 +677,12 @@ if (file.exists(old_theta)) {
   n2 <- TT[切り方 == BASE, .(Q, Delta, key_, theta_new = theta)]
   cmp <- merge(o[, .(Q, Delta, key_, theta_old = theta)], n2,
                by = c("Q", "Delta", "key_"))
-  stopifnot(nrow(cmp) > 0)
+  # **カバー率も検算の一部**：key_ や Q の綴りが変われば突き合わせが黙って
+  # 縮むのに、doc は「全45セル」と言い続けてしまう。件数を要求する。
+  nexp <- min(nrow(o[key_ %in% JS]), nrow(n2))
+  if (nrow(cmp) != nexp)
+    stop(sprintf("検算E T27 との突き合わせが %d セル（期待 %d）。key_ か Q の綴りが変わっている。",
+                 nrow(cmp), nexp))
   rep_ok <- rbind(rep_ok, data.table(
     項目 = "theta（T27 の全セル）", 本スクリプト = max(abs(cmp$theta_new)),
     既存 = max(abs(cmp$theta_old)),
@@ -639,10 +693,23 @@ if (file.exists(old_theta)) {
 } else {
   cat("検算E t27_theta.csv が無いのでスキップ（t27_spline.R を先に走らせること）\n")
 }
-# T22 の看板の数値（11日+ の w とプール値比）
+# T22 の看板の数値を**比較する**。初稿は cat するだけで比較していなかった
+# （レビュー所見）。基準値の出典は `261109_dose_dependence_T22.md` §0・§2・§4。
 a_top <- WT[切り方 == BASE][.N]
-cat(sprintf("       T22 の看板の再現：%s の w = %+.4f（T22 は +0.9700）、プール値比 %+.1f%%（T22 は +79.8%%）\n",
-            a_top$区間, a_top$w, 100 * a_top$プール値比))
+t22 <- data.table(
+  項目     = c("最上位ビンの w", "最上位ビンのプール値比(%)", "同質性 chi2"),
+  本script = c(a_top$w, 100 * a_top$プール値比, WD[切り方 == BASE, chi2]),
+  T22      = c(0.9700, 79.8, 17.70),
+  許容     = c(5e-5,   0.05,  0.05))
+t22[, 乖離 := abs(本script - T22)]
+print(t22[, .(項目, 本script = round(本script, 4), T22, 乖離 = signif(乖離, 2))],
+      row.names = FALSE)
+if (any(t22$乖離 > t22$許容))
+  stop(sprintf("検算E T22 の再現が崩れた：%s",
+               paste(t22[乖離 > 許容,
+                         sprintf("%s %.4f vs %.4f", 項目, 本script, T22)],
+                     collapse = "、")))
+cat(sprintf("       T22 の看板3件を再現（**落ちうる**）：最大乖離 %.1e\n", max(t22$乖離)))
 
 # =============================================================================
 # 7. 看板は生き残るか（**すべて数値から導出する。文をハードコードしない**）
@@ -654,10 +721,15 @@ conc <- WT[, .(最上位区間 = 区間[.N], w_top = w[.N], 標本比_top = 標�
                寄与比_top = プール値比[.N],
                w_負のビン = sum(w < 0), ビン数 = .N,
                w_上位1本の比 = max(w) / sum(abs(w))), by = 切り方]
+# **観測あたりの集中度**＝最上位ビンの w をその標本比で割ったもの。
+# 手計算すると間違える（初稿は 12.8 / 5.9 / 20.3 と書いていたが
+# 正しくは 12.70 / 5.94 / 20.47）のでここで出して CSV に載せる。
+conc[, w_標本比倍 := w_top / 標本比_top]
 cat("--- (1) 重みの集中（T22 の看板）---\n")
 print(conc[, .(切り方, 最上位区間, n_比 = sprintf("%.1f%%", 100 * 標本比_top),
                w_top = round(w_top, 4),
                寄与比 = sprintf("%+.1f%%", 100 * 寄与比_top),
+               観測あたり = sprintf("%.2f倍", w_標本比倍),
                `w<0 のビン` = sprintf("%d / %d", w_負のビン, ビン数))],
       row.names = FALSE)
 cat(sprintf("→ 最上位ビンの重みは %.4f〜%.4f（標本比 %.1f%%〜%.1f%%）。**%s**\n",
@@ -693,43 +765,112 @@ cat(sprintf("  スプライン側（折れの同時ゼロ）：%d通りのうち
 # (3) theta_Q の幅
 cat("\n--- (3) theta_Q(3) は切り方でどれだけ動くか ---\n")
 rng <- TT[Delta == DMAIN & key_ %in% c("bin", "spl"),
-          .(最小 = min(theta), 最大 = max(theta), 幅 = max(theta) - min(theta)),
+          .(最小 = min(theta), 最大 = max(theta), 全幅 = max(theta) - min(theta)),
           by = .(Q, key_)]
-print(rng[, .(Q, 用量 = key_, 最小 = pct(最小), 最大 = pct(最大), 幅 = pct(幅))],
+# **§0.1 が分けた2つのダイヤルを混ぜて「切り方の幅」と呼ばない**（レビュー所見）。
+# 全幅 = max - min は粒度（B）を含むので、境界位置だけを動かした幅と別物。
+dl <- dcast(TT[Delta == DMAIN & key_ %in% c("bin", "spl")],
+            Q + key_ ~ 切り方, value.var = "theta")
+dl[, `:=`(境界位置 = abs(get(BASE) - get(DIAL_EDGE)),
+          粒度     = abs(get(BASE) - get(DIAL_GRAIN)))]
+rng <- merge(rng, dl[, .(Q, key_, 境界位置, 粒度)], by = c("Q", "key_"))
+print(rng[, .(Q, 用量 = key_, 最小 = pct(最小), 最大 = pct(最大), 全幅 = pct(全幅),
+              `境界位置のみ` = pct(境界位置), `粒度のみ` = pct(粒度))],
       row.names = FALSE)
 tp <- TT[Delta == DMAIN & key_ == "pool" & 切り方 == BASE, abs(theta)]
-cat(sprintf("→ 切り方による幅は %s〜%s %%pt。theta^pool 自身の大きさは %s。\n",
-            pct(min(rng$幅)), pct(max(rng$幅)), pct(mean(tp))))
-cat(sprintf("  **%s**\n", if (max(rng$幅) > mean(tp))
-  "切り方による幅が theta^pool 自身の大きさを超える。切り方は答えを変えるダイヤルである。"
-  else "切り方による幅は theta^pool 自身の大きさより小さい。"))
+cat(sprintf("→ 全幅 %s〜%s（theta^pool 自身は %s）。\n",
+            pct(min(rng$全幅)), pct(max(rng$全幅)), pct(mean(tp))))
+cat(sprintf("  **ダイヤルを分けると**：境界位置のみ（%s vs %s。本数・自由度は同じ）%s〜%s、粒度のみ（%s vs %s）%s〜%s。\n",
+            BASE, DIAL_EDGE, pct(min(rng$境界位置)), pct(max(rng$境界位置)),
+            BASE, DIAL_GRAIN, pct(min(rng$粒度)), pct(max(rng$粒度))))
+for (jj in c("bin", "spl")) {
+  rj <- rng[key_ == jj]
+  cat(sprintf("  %s：境界位置 最大 %s／粒度 最大 %s -> **%s**\n",
+              jj, pct(max(rj$境界位置)), pct(max(rj$粒度)),
+              if (max(rj$境界位置) > max(rj$粒度)) "幅を作るのは境界位置"
+              else "幅を作るのは粒度（ビン・節点の本数）"))
+}
+cat(sprintf("  theta^pool との比較：**%s**\n", if (max(rng$全幅) > mean(tp))
+  "全幅が theta^pool 自身の大きさを超える。切り方は答えを変えるダイヤルである。"
+  else "全幅でも theta^pool 自身の大きさより小さい。"))
 
 # (4) 関数形の誤りの有意性（T27 §0.1 は切り方に生き残るか）
 cat("\n--- (4) 関数形の誤り（T27 §0.1 は切り方に生き残るか）---\n")
 ffa <- GP[項 == "関数形の誤り"]
 JLAB <- c(bin = "用量ビン", quad = "二次", spl = "区分線形スプライン")
+# **二次は切り方に依存しない**（R_quad は BRK を参照しない）。3形 x 3Q x 3切り方
+# = 27 と書くと quad を3重に数えるので、**独立な検定の数**で数える（レビュー所見）。
+nd <- ffa[, .(切り方不変 = uniqueN(round(値, 12)) <= length(QS)), by = 用量]
+nd[, 独立な検定 := ifelse(切り方不変, length(QS), length(QS) * length(SKEY))]
+nd <- merge(nd, ffa[, .(有意_生 = sum(abs(t) > 1.96)), by = 用量], by = "用量")
+nd[, 有意 := ifelse(切り方不変, as.integer(有意_生 / length(SKEY)), 有意_生)]
+print(nd[, .(用量, 切り方不変, 独立な検定, 有意)], row.names = FALSE)
+cat(sprintf("→ **独立な検定 %d本のうち有意は %d本**（3形 x %dQ x %d切り方 = %d と書くと\n",
+            sum(nd$独立な検定), sum(nd$有意), length(QS), length(SKEY), nrow(ffa)))
+cat(sprintf("   二次を%d重に数えることになる）。用量ビンだけで見れば %d / %d。\n",
+            length(SKEY), nd[用量 == "bin", 有意], nd[用量 == "bin", 独立な検定]))
 tab4 <- ffa[, .(通り数 = .N, 有意 = sum(abs(t) > 1.96)), by = .(切り方, 用量)]
-print(dcast(tab4, 切り方 ~ 用量, value.var = "有意"), row.names = FALSE)
+print(dcast(tab4, 切り方 ~ 用量, value.var = "有意", fill = 0L), row.names = FALSE)
+
+# **閾値越えだけで「生き残らない」と書かない**（レビュー所見。T6・T23 で §10 に
+# 入れた規律）。(i) 区間を出す (ii) 有意性の消え方を点推定と se に分ける
+# (iii) **切り方をまたぐ差そのものは検定していない**ことを明示する。
+for (jj in c("bin", "quad", "spl")) {
+  cat(sprintf("\n  [%s]\n", JLAB[jj]))
+  print(ffa[用量 == jj][order(Q, 切り方),
+            .(Q, 切り方, 値 = pct(値), se = pct(se), t = round(t, 2),
+              CI = sprintf("[%s, %s]", pct(lo), pct(hi)),
+              判定 = ifelse(abs(t) > 1.96, "有意", "—"))], row.names = FALSE)
+}
+ed <- merge(ffa[切り方 == BASE,      .(用量, Q, 値0 = 値, se0 = se, t0 = t, lo0 = lo, hi0 = hi)],
+            ffa[切り方 == DIAL_EDGE, .(用量, Q, 値1 = 値, se1 = se, t1 = t, lo1 = lo, hi1 = hi)],
+            by = c("用量", "Q"))
+ed[, `:=`(点推定の比 = 値1 / 値0, seの比 = se1 / se0, t_点のみ = 値1 / se0,
+          重なり = pmin(hi0, hi1) - pmax(lo0, lo1))]
+cat(sprintf("\n  **%s -> %s（境界位置だけを動かす。ビン本数・自由度は同じ）の内訳**\n",
+            BASE, DIAL_EDGE))
+print(ed[用量 == "bin", .(Q, 点推定 = sprintf("%s -> %s", pct(値0), pct(値1)),
+                          se = sprintf("%s -> %s", pct(se0), pct(se1)),
+                          t = sprintf("%+.2f -> %+.2f", t0, t1),
+                          `t(se を固定し点推定だけ動かす)` = sprintf("%+.2f", t_点のみ),
+                          CI = ifelse(重なり > 0, "**重なる**", "重ならない"))],
+      row.names = FALSE)
+eb <- ed[用量 == "bin"]
+cat(sprintf("  → 主因は**%s**（se の比 %.2f〜%.2f、点推定の比 %.2f〜%.2f）。\n",
+            if (max(abs(log(eb$seの比))) < max(abs(log(abs(eb$点推定の比)))))
+              "点推定の縮み" else "se の膨張",
+            min(eb$seの比), max(eb$seの比),
+            min(eb$点推定の比), max(eb$点推定の比)))
+cat(sprintf("  → se を %s のまま点推定だけ %s に替えても |t| は %.2f 以下で非有意。\n",
+            BASE, DIAL_EDGE, max(abs(eb$t_点のみ))))
+cat("  **ただし A と D の差そのものは検定していない。** theta_one は切り方の内側で\n")
+cat("  しか同時分散共分散を作らないので bin_A と bin_D の共分散はどこにも無く、\n")
+cat("  差の se を出せない。上の CI 欄は検定ではなく記述である。\n")
+
 sig_j <- ffa[abs(t) > 1.96, sort(unique(用量))]
 ns_j  <- setdiff(c("bin", "quad", "spl"), sig_j)
-cat(sprintf("→ %d通り（3形 x %dQ x %d切り方）のうち有意は %d通り。\n",
-            nrow(ffa), length(QS), length(SKEY), ffa[abs(t) > 1.96, .N]))
 if (length(sig_j) == 0) {
-  cat("  **どの形・どの Q・どの切り方でも有意にならない。**\n")
+  cat("\n  **どの形・どの Q・どの切り方でも有意にならない。**\n")
 } else {
-  cat(sprintf("  有意になる形は**%s**である。%s\n",
+  cat(sprintf("\n  有意になる形は**%s**である。%s\n",
               paste(JLAB[sig_j], collapse = "・"),
               if (length(ns_j) == 0) "" else
                 sprintf("**%sではどの Q でもどの切り方でも非有意になる。**",
                         paste(JLAB[ns_j], collapse = "と"))))
-  bysch <- ffa[abs(t) > 1.96, .(形 = paste(sort(unique(用量)), collapse = "・"),
-                                n = .N), by = 切り方]
+  bysch <- ffa[, .(有意 = sum(abs(t) > 1.96),
+                   形 = paste(sort(unique(用量[abs(t) > 1.96])), collapse = "・")),
+               by = 切り方]
   cat(sprintf("  切り方別：%s\n",
-              paste(sprintf("%s %d通り（%s）", bysch$切り方, bysch$n, bysch$形),
+              paste(sprintf("%s %d通り%s", bysch$切り方, bysch$有意,
+                            ifelse(bysch$形 == "", "", sprintf("（%s）", bysch$形))),
                     collapse = "、")))
   cat(sprintf("  **%s**\n", if (all(sig_j == "bin"))
     "T27 §0.1 の「有意なのはビンだけ」は、切り方を変えても生き残る。"
     else "T27 §0.1 の「有意なのはビンだけ」は、切り方を変えると生き残らない。"))
+  cat(sprintf("  **「ビンなら有意」の方は%s**：ビンの %d / %d しか有意でない。\n",
+              if (nd[用量 == "bin", 有意] == nd[用量 == "bin", 独立な検定])
+                "生き残る" else "生き残らない",
+              nd[用量 == "bin", 有意], nd[用量 == "bin", 独立な検定]))
 }
 sv(conc, "t28_concentration")
 sv(rng,  "t28_theta_range")
