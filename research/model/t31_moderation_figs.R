@@ -20,7 +20,11 @@
 #
 #   図1  m(h | c = c_q)  を整備率の四分位群平均ごとに。4形 × 4分位
 #   図2  整備率の効き方そのものを2つの微分で。**この2つは別の量である**
-#          (A)  dm/dc (h)        整備率を1単位上げたときの対数収量の変化（用量 h で）
+#          (A)  d[m(h)-m(0)]/dc  整備率が**高温による損失**をどれだけ動かすか（用量 h で）
+#               **これは d(logY)/dc ではない。** 年 × 整備率の水準項 Lconsol30_<year>
+#               （-0.0169 [2015] 〜 +0.0477 [2010]、平均絶対値 0.0123）は m(h)-m(0)
+#               の差で消えるので、この図には入っていない。h=0 でゼロなのは
+#               「整備率を上げても収量が動かない」ではなく、**差の基準点**だからである
 #          (B)  d2m/dh dc (h)    高温の限界被害が整備率でどれだけ緩和されるか = delta(h)
 #
 # -----------------------------------------------------------------------------
@@ -72,6 +76,8 @@ KNOT <- c(3, 6, 11)
 HMAX <- 20
 HP95 <- 13
 CRIT <- 1.96
+# **HMAX・HP95 は固定値なので、データが入れ替わると黙って嘘になる**（T30 所見8）。
+# ガードは標本を作ったあと（SHARE_ABOVE の定義の直前）に置く。
 XLIM <- c(-0.6, HMAX + 7.2)
 
 sv <- function(x, nm) { p <- file.path(OUT, paste0(nm, ".csv")); fwrite(x, p, bom = TRUE)
@@ -96,6 +102,16 @@ s[, `:=`(D = h * consol30, G = h * coast, F_ = h * forest,
 s[, gkey := as.character(year)]
 keys <- sort(unique(s$gkey)); K <- length(keys)
 N <- nrow(s); G <- uniqueN(s$city_id)
+
+# ----- HMAX・HP95 をデータに当てる（T30 所見8。T31 初稿では落ちていた）------
+q95 <- unname(quantile(s$h, 0.95)); cov_ <- mean(s$h <= HMAX)
+SHARE_ABOVE <- 100 * mean(s$h > HP95)      # 図の副題はこの値を使う（直書きしない）
+if (abs(q95 - HP95) > 1)
+  stop(sprintf("HP95 = %g が標本の95分位 %g からずれた（パネルが更新された？）", HP95, q95))
+if (cov_ < 0.98)
+  stop(sprintf("HMAX = %g の被覆が %.3f に落ちた（描画範囲を見直すこと）", HMAX, cov_))
+cat(sprintf("標本 %d行 / %d市町村 / %d年。95分位 %g 日、h<=%g の被覆 %.1f%%、h>%g は %.1f%%\n",
+            N, G, K, q95, HMAX, 100 * cov_, HP95, SHARE_ABOVE))
 
 lv <- character(0)
 for (v in c("consol30", "coast", "forest")) for (k in keys[-1]) {
@@ -183,7 +199,9 @@ a_d2 <- function(j, h) {
 ev <- function(j, a) { if (is.null(a)) return(c(est = NA, se = NA))
   c(est = sum(a * coef(MOD[[j]])), se = sqrt(max(drop(t(a) %*% VC[[j]] %*% a), 0))) }
 
-HGRID <- sort(unique(c(seq(0, HMAX, by = 0.25), KNOT, 1, 2, 5, 10, HP95)))
+# KNOT - 1e-9 を入れないと geom_step が節点の**次のグリッド点**で飛んで描かれ、
+# 図が t31_cross.csv の「節点 3 で飛ぶ」と食い違う（T30 と同じ手当て）。
+HGRID <- sort(unique(c(seq(0, HMAX, by = 0.25), KNOT, KNOT - 1e-9, 1, 2, 5, 10, HP95)))
 HGRID <- HGRID[HGRID >= 0 & HGRID <= HMAX]
 
 # =============================================================================
@@ -231,7 +249,7 @@ mk <- function(f, lab) rbindlist(lapply(names(RSET), function(j)
     z <- ev(j, f(j, h))
     data.table(量 = lab, key_ = j, 形 = NMS[[j]], h = h,
                est = z[["est"]], se = z[["se"]]) }))))
-dmdc <- mk(a_dc, "dm/dc")
+dmdc <- mk(a_dc, "d[m(h)-m(0)]/dc")
 d2   <- mk(a_d2, "d2m/dhdc")[!is.na(est)]
 for (x in list(dmdc, d2)) x[, `:=`(t = fifelse(se > 0, est / se, NA_real_),
                                    lo = est - CRIT * se, hi = est + CRIT * se)]
@@ -240,27 +258,44 @@ sv(dmdc, "t31_dmdc"); sv(d2, "t31_d2mdhdc")
 # ----- 符号反転点 -----------------------------------------------------------
 # 二次は解析解がある。スプライン・ビンはグリッド／区間で探す。
 Dq <- coef(MOD$quad)[["D"]]; D2q <- coef(MOD$quad)[["D2"]]
-cross_grid <- function(dt, j) {
+# **グリッドの「次の節点」を返してはいけない**（所見1）。dm/dc はスプラインでは
+# 区分線形なので、挟んだ2点から**線形内挿で真の零点**が出る。0.25 刻みのグリッド節点を
+# そのまま返すと最大 0.25 日ぶん上に偏り、それが図の注記と doc の区間に伝播する。
+cross_lin <- function(dt, j) {
   z <- dt[key_ == j & h > 0][order(h)]
   i <- which(diff(sign(z$est)) != 0)
   if (!length(i)) return(NA_real_)
-  z$h[i[1] + 1]
+  i <- i[1]; x0 <- z$h[i]; x1 <- z$h[i + 1]; y0 <- z$est[i]; y1 <- z$est[i + 1]
+  x0 + (x1 - x0) * y0 / (y0 - y1)
+}
+# 階段（区間定数）の量は「零点」を持たない。飛ぶ場所＝節点そのものを返す。
+jump_knot <- function(dt, j) {
+  z <- dt[key_ == j & h > 0][order(h)]
+  i <- which(diff(sign(z$est)) != 0)
+  if (!length(i)) return(NA_real_)
+  k <- KNOT[which.min(abs(KNOT - z$h[i[1] + 1]))]
+  stopifnot(abs(k - z$h[i[1] + 1]) <= 0.25)   # 節点以外で飛んだら設計の誤り
+  k
 }
 crs <- rbindlist(list(
-  data.table(量 = "dm/dc（整備率の効きそのもの）", 形 = NMS[["pool"]],
-             反転h = NA_real_, 根拠 = sprintf("delta_hat = %+.5f > 0 なので h>0 で常に正", coef(MOD$pool)[["D"]])),
-  data.table(量 = "dm/dc（整備率の効きそのもの）", 形 = NMS[["quad"]],
+  data.table(量 = "d[m(h)-m(0)]/dc（高温被害への効き）", 形 = NMS[["pool"]],
+             反転h = NA_real_, 根拠 = sprintf("delta_hat = %+.5f なので h>0 で常に%s",
+               coef(MOD$pool)[["D"]], if (coef(MOD$pool)[["D"]] > 0) "正" else "負")),
+  data.table(量 = "d[m(h)-m(0)]/dc（高温被害への効き）", 形 = NMS[["quad"]],
              反転h = -Dq / D2q, 根拠 = "解析解 -D/D2"),
-  data.table(量 = "dm/dc（整備率の効きそのもの）", 形 = NMS[["bin"]],
-             反転h = NA_real_, 根拠 = "階段。正になるのは b11p のみ（10/11 日の境界）"),
-  data.table(量 = "dm/dc（整備率の効きそのもの）", 形 = NMS[["spl"]],
-             反転h = cross_grid(dmdc, "spl"), 根拠 = "グリッド探索（0.25 刻み）"),
+  data.table(量 = "d[m(h)-m(0)]/dc（高温被害への効き）", 形 = NMS[["bin"]],
+             反転h = NA_real_, 根拠 = { bp <- coef(MOD$bin)[paste0("Bc_", BNZ)]
+               i1 <- which(bp > 0)[1]      # BNZ[i] の区間は (BRK[i+1], BRK[i+2]]
+               sprintf("階段。正になるのは %s（下端 h > %g の境界）",
+                       paste(BNZ[bp > 0], collapse = "・"), BRK[i1 + 1]) }),
+  data.table(量 = "d[m(h)-m(0)]/dc（高温被害への効き）", 形 = NMS[["spl"]],
+             反転h = cross_lin(dmdc, "spl"), 根拠 = "区分線形なので挟んだ2点から線形内挿"),
   data.table(量 = "d2m/dhdc = delta(h)", 形 = NMS[["pool"]],
              反転h = NA_real_, 根拠 = "定数。反転しない"),
   data.table(量 = "d2m/dhdc = delta(h)", 形 = NMS[["quad"]],
              反転h = -Dq / (2 * D2q), 根拠 = "解析解 -D/(2*D2) = T22 の h*"),
   data.table(量 = "d2m/dhdc = delta(h)", 形 = NMS[["spl"]],
-             反転h = cross_grid(d2, "spl"), 根拠 = "区間定数。節点で不連続に飛ぶ")))
+             反転h = jump_knot(d2, "spl"), 根拠 = "区間定数。節点で不連続に飛ぶ（零点ではない）")))
 sv(crs, "t31_cross")
 
 hr("3. 符号反転点：**2つの量は別の場所で反転する**")
@@ -292,9 +327,12 @@ chk <- list()
 
 # 検算1：dm/dc(0) = 0 が4形すべてで厳密
 z0 <- sapply(names(RSET), function(j) ev(j, a_dc(j, 0))[["est"]])
-chk[[1]] <- data.table(検算 = "1 dm/dc(0)=0（4形）", 対象 = names(z0),
+chk[[1]] <- data.table(検算 = "1 dm/dc(0)=0（基底構成。推定値に依存しない）", 対象 = names(z0),
                        値 = unname(z0), 基準 = 0, 誤差 = abs(unname(z0)))
-cat(sprintf("検算1  dm/dc(0) の最大絶対値 = %.1e（4形。c の効きは h=0 で構造的にゼロ）\n",
+# **これは既存出力との突き合わせではない。** a_dc(j,0) は4形とも恒等的にゼロ
+# ベクトルなので、係数が何であっても 0 になる。落ちるのは**基底の作りが壊れたとき**
+# だけ（例：BRK の下端を 0 にすると h=0 が b0 でなくなり、ここで落ちる）。
+cat(sprintf("検算1  dm/dc(0) の最大絶対値 = %.1e（基底構成の検査。推定値には依存しない）\n",
             max(abs(z0))))
 stopifnot(max(abs(z0)) < 1e-12)
 
@@ -349,9 +387,10 @@ stopifnot(nrow(m6) == length(hchk) * length(RSET), max(chk[[6]]$誤差) < 1e-12)
 
 chkd <- rbindlist(chk)
 sv(chkd, "t31_checks")
-cat(sprintf("\n検算6本すべて通過（最大誤差 %.1e）。**T22/T23/T27/T30 の出力との突き合わせなので、\n",
+cat(sprintf("\n検算6本すべて通過（最大誤差 %.1e）。**うち検算2-6 の5本が T22/T23/T27/T30 の\n",
             max(chkd$誤差)))
-cat("  スペックの作りがずれれば落ちる。**\n")
+cat("  出力との突き合わせで、スペックの作りがずれれば落ちる。検算1 だけは推定値に依存しない\n")
+cat("  基底構成の検査である（突き合わせではない）。**\n")
 
 # =============================================================================
 # 6. 作図
@@ -401,11 +440,13 @@ p1 <- ggplot(q1, aes(x = h, y = pc(est), colour = 分位, group = 分位)) +
   scale_colour_manual(values = QCOL) +
   # ファセットを横に並べると、隣のパネルの「20」と自分の「0」がくっついて
   # 「200」に読めるので、両端に余白を取る
-  scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = c(0, HMAX),
+  scale_x_continuous(breaks = c(0, KNOT, HP95, HMAX), limits = c(0, HMAX),
                      expand = expansion(mult = 0.055)) +
   scale_y_continuous(labels = function(x) sprintf("%+.0f%%", x)) +
   labs(title = "整備率が高いほど被害が軽い、とは限らない —— 低用量域では逆である",
-       subtitle = "m(h | 整備率) − m(0 | 整備率)。海岸距離・森林率は標本平均に固定。灰色帯より右は標本の 4.3%",
+       subtitle = sprintf(paste0("m(h | 整備率) − m(0 | 整備率)。海岸距離・森林率は標本平均に固定。",
+                                 "灰色の帯（h > %g）に入る観測は標本の %.1f%%"),
+                          HP95, SHARE_ABOVE),
        x = "登熟期の HD35（日最高気温 35℃以上の日数）", y = "予測収量変化（%）") +
   thm
 ggsave(file.path(FIGS, "fig_t31_quartile.png"), p1, width = 12.6, height = 8.6,
@@ -421,7 +462,7 @@ mklab <- function(dt) {
 }
 dmdc[, 形 := factor(形, levels = NMS)]; d2[, 形 := factor(形, levels = NMS)]
 labA <- mklab(dmdc); labB <- mklab(d2)
-xq <- -Dq / D2q; xs <- crs[量 == "dm/dc（整備率の効きそのもの）" & 形 == NMS[["spl"]], 反転h]
+xq <- -Dq / D2q; xs <- crs[量 == "d[m(h)-m(0)]/dc（高温被害への効き）" & 形 == NMS[["spl"]], 反転h]
 
 pA <- ggplot() +
   geom_hline(yintercept = 0, colour = INK, linewidth = 0.6) +
@@ -429,7 +470,7 @@ pA <- ggplot() +
            fill = SURF, colour = INK, stroke = 1.2) +
   # **プロット内テキストに Markdown を書かない**（初稿は ** がそのまま描画された）
   annotate("text", x = 0.6, y = 0.92 * max(pc(dmdc$est)),
-           label = sprintf("整備率の効きがプラスに変わるのは %.1f〜%.1f 日。\nビンも 10/11 日の境界で変わる —— 用量3形が一致する",
+           label = sprintf("高温被害への効きがプラスに変わるのは %.2f〜%.2f 日。\nビンも 10/11 日の境界で変わる —— 用量3形が一致する",
                            min(xq, xs), max(xq, xs)),
            hjust = 0, vjust = 1, family = FONT, size = 5.2, colour = INK,
            lineheight = 1.2) +
@@ -442,9 +483,9 @@ pA <- ggplot() +
   scale_colour_manual(values = SCOL) + scale_linetype_manual(values = SLTY) +
   scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = XLIM, expand = c(0, 0)) +
   scale_y_continuous(labels = function(x) sprintf("%+.0f%%", x)) +
-  labs(title = "(A) 整備率の効きそのもの　∂m/∂c",
-       subtitle = "整備率を 0 から 1 に上げたときの対数収量の変化。用量 h ごと",
-       x = NULL, y = "変化（%）") +
+  labs(title = "(A) 整備率が高温被害をどれだけ動かすか　∂[m(h) − m(0)]/∂c",
+       subtitle = "整備率 1 単位あたり。年 × 整備率の水準項は m(h) − m(0) の差で消えるので入らない",
+       x = NULL, y = "変化（%／整備率1単位）") +
   thm + theme(legend.position = "none")
 
 pB <- ggplot() +
@@ -467,7 +508,7 @@ pB <- ggplot() +
                      labels = function(x) sprintf("%+.1f%%", x)) +
   labs(title = "(B) 高温の限界被害の緩和　∂²m/∂h∂c = δ(h)",
        subtitle = "用量ビンはこの量を持たない（階段の微分は節点の点質量）ので描いていない",
-       x = "登熟期の HD35（日）", y = "変化（%／日）") +
+       x = "登熟期の HD35（日）", y = "変化（%／日・整備率1単位）") +
   thm + theme(legend.position = "none")
 
 p2 <- plot_grid(pA, pB, ncol = 1, align = "v", axis = "lr", rel_heights = c(1, 1))
@@ -476,10 +517,14 @@ ggsave(file.path(FIGS, "fig_t31_crosspartial.png"), p2, width = 12.6, height = 1
 cat(sprintf("  -> %s\n", file.path(FIGS, "fig_t31_crosspartial.png")))
 
 hr("5. 図から読めること（数値は上の表が正本）")
-cat(sprintf("・∂m/∂c が ＋ に変わる用量：二次 %.2f 日、スプライン %.2f 日、ビンは 10/11 日の境界\n",
+cat(sprintf("・∂[m(h)-m(0)]/∂c が ＋ に変わる用量：二次 %.2f 日、スプライン %.2f 日、ビンは 10/11 日の境界\n",
             xq, xs))
-cat(sprintf("  → **3形が 10〜11 日あたりで一致する。** 線形プールだけは常に ＋（δ̂ = %+.5f）\n",
-            coef(MOD$pool)[["D"]]))
+cat(sprintf("  → **用量3形が %.1f〜%.1f 日に収まる。** 線形プールだけは常に ＋（δ̂ = %+.5f）\n",
+            min(xq, xs), max(xq, xs), coef(MOD$pool)[["D"]]))
+# 低用量域で Q4 が最下位になるのは**用量3形すべて**である（所見5。初稿は二次を落としていた）
+lowrev <- q1[h == 5][, .(rev = est[分位 == qsum$ラベル[4]] < est[分位 == qsum$ラベル[1]]), by = .(key_, 形)]
+cat(sprintf("・h=5 で Q4 が Q1 より下（整備率が高いほど被害が大きい）な形：%s\n",
+            paste(lowrev[rev == TRUE, 形], collapse = "・")))
 cat(sprintf("・∂²m/∂h∂c が ＋ に変わる用量：二次 %.2f 日（= T22 の h*）、スプラインは節点 %g 日で飛ぶ\n",
             hs, KNOT[1]))
 cat("  → **(A) と (B) は別の量で、別の場所で反転する。「5.62 日で符号反転」は (B) の話である**\n")
