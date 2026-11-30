@@ -203,6 +203,30 @@ setcolorder(pv, c("key_", "形"))
 print(pv[match(names(NMS), key_), c("形", as.character(show_h)), with = FALSE][
   , lapply(.SD, function(x) if (is.numeric(x)) sprintf("%+.3f%%", 100 * x) else x)],
   row.names = FALSE)
+# 4形の幅は**スクリプトが出す**。手計算して doc に書くと落ちる（T28 所見3）。
+# **monotone ではない** —— 4形は h ~ 7 付近で交差するので、幅はそこで一度縮む。
+wid <- cur[評価点 == "標本平均" & h %in% show_h,
+           .(幅 = max(est) - min(est), 最大 = 形[which.max(est)],
+             最小 = 形[which.min(est)]), by = h][order(h)]
+cat("\n4形の幅（%pt）\n")
+print(wid[, .(h, 幅 = sprintf("%.3f", 100 * 幅), 最も軽い = 最大, 最も重い = 最小)],
+      row.names = FALSE)
+cat(sprintf("→ 幅は単調ではない：h=%g で %.3f まで縮み（4形がここで交差する）、h=%g で %.3f まで開く\n",
+            wid[which.min(幅[h > 1]) + 1, h], 100 * min(wid[h > 1, 幅]),
+            wid[.N, h], 100 * wid[.N, 幅]))
+
+# **どこまで有意か**も手で読まない。|t| >= 1.96 を保つ最大の h（グリッド上、h >= 1）。
+# 線形プールは t が h に依らないので構造的に「全域」になる。
+lastsig <- cur[評価点 == "標本平均" & h >= 1 & abs(t) >= CRIT,
+               .(最大h = max(h)), by = .(key_, 形)]
+lastsig <- merge(data.table(key_ = names(NMS), 形 = unname(NMS)), lastsig,
+                 by = c("key_", "形"), all.x = TRUE)
+lastsig[, 判定 := fifelse(is.na(最大h), "h>=1 で有意な点なし",
+                 fifelse(最大h >= HMAX, sprintf("%g 日まで（描画範囲の端）", HMAX),
+                         sprintf("%g 日まで", 最大h)))]
+cat("\n5%有意を保つ範囲（|t| >= 1.96。グリッドは 0.25 刻み）\n")
+print(lastsig[match(names(NMS), key_), .(形, 有意 = 判定)], row.names = FALSE)
+
 cat("\n（95% CI。se は各スペック自身の市町村クラスター VCV から）\n")
 ci <- cur[評価点 == "標本平均" & h %in% c(3, 11, 20)]
 ci[, key_ := factor(key_, levels = names(NMS))]
