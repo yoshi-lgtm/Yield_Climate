@@ -6,7 +6,8 @@
 #
 # 入力 : research/model/kanto_panel_2000_2023.csv
 #        results/city_coastdist.csv / city_forest.csv
-#        research/model/output/{t22_curvature,t23_bin_coefs,t27_gradients}.csv（検算用）
+#        research/model/output/{t22_curvature,t23_bin_coefs,t27_gradients,t27_theta}.csv
+#          （検算2–5 の基準値。**4本とも無いと落ちる**）
 # 出力 : research/model/output/t30_{curve,support,checks,segments}.csv
 #        research/slides/figs/fig_t30_funcform.png
 #
@@ -71,9 +72,10 @@ HEAT <- "obs_HD35"
 BRK  <- c(-1, 0, 2, 5, 10, Inf)   # T22・T23・T27・T28(A) と同一
 BLAB <- c("b0", "b1_2", "b3_5", "b6_10", "b11p")
 KNOT <- c(3, 6, 11)               # outline §7.3 の事前指定
-HMAX <- 20                        # 標本の 99% が 20.17 日以下
-HP95 <- 13                        # 標本の 95 分位（図ではここから上を淡く落とす）
+HMAX <- 20                        # 標本の 99% が 20.17 日以下（§4 で検証する）
+HP95 <- 13                        # 標本の 95 分位（図ではここから上を淡く落とす。同上）
 CRIT <- 1.96                      # T23・T27・T28 と同一
+XLIM <- c(-0.6, HMAX + 7.2)       # 上下パネルで共有する x 範囲（棒の半幅ぶん左に出す）
 
 sv <- function(x, nm) { p <- file.path(OUT, paste0(nm, ".csv")); fwrite(x, p, bom = TRUE)
                         cat(sprintf("  -> %s\n", p)) }
@@ -132,6 +134,17 @@ cat(sprintf("評価点（標本平均）: consol30 %.4f ／ coast %+.4f ／ fore
             EV$`標本平均`[["c"]], EV$`標本平均`[["k"]], EV$`標本平均`[["f"]]))
 cat(sprintf("図の x 範囲 0–%d 日（標本の %.1f%% をカバー）。%d 日超は %.1f%%\n",
             HMAX, 100 * mean(s$h <= HMAX), HP95, 100 * mean(s$h > HP95)))
+
+# **HMAX・HP95 は固定値なので、データが入れ替わると黙って嘘になる**（T27 所見5 の
+# 「ラベルだけが古くなる」と同じ罠）。注記を印字するだけでなく**データに当てて落とす**。
+q95 <- as.numeric(quantile(s$h, 0.95, names = FALSE))
+if (abs(q95 - HP95) > 1)
+  stop(sprintf("HP95 = %g が標本の95分位 %g からずれた（パネルが更新された？）", HP95, q95))
+if (mean(s$h <= HMAX) < 0.98)
+  stop(sprintf("HMAX = %g の被覆が %.3f に落ちた（描画範囲を見直すこと）",
+               HMAX, mean(s$h <= HMAX)))
+cat(sprintf("  （検証：95分位 = %g 日、0–%d 日の被覆 = %.3f）\n",
+            q95, HMAX, mean(s$h <= HMAX)))
 
 # =============================================================================
 # 2. 4スペック（T27 の RSET と同一）
@@ -211,21 +224,38 @@ wid <- cur[評価点 == "標本平均" & h %in% show_h,
 cat("\n4形の幅（%pt）\n")
 print(wid[, .(h, 幅 = sprintf("%.3f", 100 * 幅), 最も軽い = 最大, 最も重い = 最小)],
       row.names = FALSE)
-cat(sprintf("→ 幅は単調ではない：h=%g で %.3f まで縮み（4形がここで交差する）、h=%g で %.3f まで開く\n",
-            wid[which.min(幅[h > 1]) + 1, h], 100 * min(wid[h > 1, 幅]),
-            wid[.N, h], 100 * wid[.N, 幅]))
+# **谷は show_h の6点ではなくグリッド全体で探す。** show_h 上の最小（h=6 の 0.382）は
+# 本当の谷ではない —— 真の谷は h=7.25 の 0.037 %pt で、**桁がひとつ違う**。
+# `wid[which.min(..[h>1]) + 1]` のような部分集合インデックス＋定数補正も使わない
+# （show_h に 1 以下の点を足した瞬間に黙って1行ずれる）。
+wtr <- cur[評価点 == "標本平均" & h > 1, .(幅 = max(est) - min(est)), by = h
+           ][order(幅)][1]
+cat(sprintf("→ 幅は単調ではない：**h=%g で %.3f %%pt まで縮み**（4形がここで交差する）、h=%g で %.3f %%pt まで開く\n",
+            wtr$h, 100 * wtr$幅, wid[.N, h], 100 * wid[.N, 幅]))
+cat(sprintf("  （show_h の6点だけで探すと谷は h=%g の %.3f %%pt に見えるが、これは本当の谷ではない）\n",
+            wid[h > 1][which.min(幅), h], 100 * wid[h > 1][, min(幅)]))
 
-# **どこまで有意か**も手で読まない。|t| >= 1.96 を保つ最大の h（グリッド上、h >= 1）。
-# 線形プールは t が h に依らないので構造的に「全域」になる。
-lastsig <- cur[評価点 == "標本平均" & h >= 1 & abs(t) >= CRIT,
-               .(最大h = max(h)), by = .(key_, 形)]
-lastsig <- merge(data.table(key_ = names(NMS), 形 = unname(NMS)), lastsig,
-                 by = c("key_", "形"), all.x = TRUE)
-lastsig[, 判定 := fifelse(is.na(最大h), "h>=1 で有意な点なし",
-                 fifelse(最大h >= HMAX, sprintf("%g 日まで（描画範囲の端）", HMAX),
-                         sprintf("%g 日まで", 最大h)))]
-cat("\n5%有意を保つ範囲（|t| >= 1.96。グリッドは 0.25 刻み）\n")
-print(lastsig[match(names(NMS), key_), .(形, 有意 = 判定)], row.names = FALSE)
+# **どこで有意か**も手で読まない。|t| >= 1.96 となる h の集合を**下端と上端の両方**で出す。
+# 最大だけを「N 日まで」と書くと h=1 から続く区間に読めてしまうが、**ビンとスプラインは
+# h <= 5 で有意な点が1つも無い**（どちらも下端が 5.25 日）。
+sigset <- cur[評価点 == "標本平均" & h >= 1 & abs(t) >= CRIT,
+              .(下端 = min(h), 上端 = max(h), 点数 = .N), by = .(key_, 形)]
+sigset <- merge(data.table(key_ = names(NMS), 形 = unname(NMS)), sigset,
+                by = c("key_", "形"), all.x = TRUE)
+sigset[, 判定 := fifelse(is.na(下端), "h>=1 で有意な点なし",
+                sprintf("[%g, %g] 日%s", 下端, 上端,
+                        fifelse(上端 >= HMAX, "（上端は描画範囲の端）", "")))]
+cat("\n5%有意となる h の範囲（|t| >= 1.96。グリッドは 0.25 刻み。**最大だけを書かない**）\n")
+print(sigset[match(names(NMS), key_), .(形, 有意な範囲 = 判定)], row.names = FALSE)
+
+# |t| のピーク位置も手で読まない（初稿はスプラインの最強点を h=13 と書いたが 12.25 だった）
+pkt <- cur[評価点 == "標本平均" & h >= 1][, .SD[which.max(abs(t))], by = .(key_, 形)]
+cat("\n|t| が最大になる h\n")
+pkt[, 備考 := fifelse(key_ == "pool", "**t は h に依らず一定なのでピークは任意の点**",
+            fifelse(key_ == "bin", "最上位ビン内なので 11 日以上どこでも同じ", ""))]
+print(pkt[match(names(NMS), key_),
+          .(形, h, 推定 = sprintf("%+.3f%%", 100 * est), t = round(t, 2), 備考)],
+      row.names = FALSE)
 
 cat("\n（95% CI。se は各スペック自身の市町村クラスター VCV から）\n")
 ci <- cur[評価点 == "標本平均" & h %in% c(3, 11, 20)]
@@ -339,7 +369,11 @@ GRID <- "#e1e0d9"; BASE <- "#c3c2b7"; SURF <- "#ffffff"
 FONT <- "Yu Gothic"
 
 SCOL <- setNames(c(INK, BLUE, RED, GREEN), NMS)
-SLTY <- setNames(c("longdash", "solid", "solid", "solid"), NMS)
+# **赤(ビン)と緑(スプライン)は色だけでは分離しない**（protan の ΔE 7.3 < 8）。
+# 二次符号を2つ載せる：**線種**と**右端の直接ラベル**。初稿は SLTY が3形とも solid で、
+# しかもビンは geom_step が linetype を一切受け取っていなかった（コメントだけが
+# 「線種で分けている」と言っていた）。ここで実際に分ける。
+SLTY <- setNames(c("longdash", "solid", "solid", "twodash"), NMS)
 
 thm <- theme_minimal(base_family = FONT, base_size = 19) +
   theme(
@@ -367,7 +401,10 @@ cu[, 形 := factor(形, levels = NMS)]
 stepd <- cu[key_ == "bin"]
 lined <- cu[key_ != "bin"]
 # CI は節点と外挿点だけに置く（全点に誤差棒を置かない）
-EB <- c(3, 11, 15)
+# CI を置く h。**本図の見出しの主張（§0.3）は h=20 にある** —— h=15 では4形とも CI が
+# ゼロを外すので、15 を描いて 20 を描かないと図が主張の逆を示す。上の CI 表と同じ
+# 3/11/20 に揃える（初稿は 3/11/15 で、表と図が食い違っていた）。
+EB <- c(3, 11, 20)
 ebd <- cu[h %in% EB]
 ebd[, hx := h + 0.34 * (as.integer(形) - 2.5)]   # 形ごとに微小 dodge
 # 直接ラベル（色だけに同定を載せない。凡例は出さない）。
@@ -391,18 +428,17 @@ pA <- ggplot() +
   geom_vline(xintercept = KNOT, colour = GRID, linewidth = 0.35, linetype = "dotted") +
   geom_errorbar(data = ebd, aes(x = hx, ymin = pc(lo), ymax = pc(hi), colour = 形),
                 width = 0, linewidth = 0.85, alpha = 0.75) +
-  geom_step(data = stepd, aes(x = h, y = pc(est), colour = 形), linewidth = 1.5,
-            direction = "hv") +
+  geom_step(data = stepd, aes(x = h, y = pc(est), colour = 形, linetype = 形),
+            linewidth = 1.5, direction = "hv") +
   geom_line(data = lined, aes(x = h, y = pc(est), colour = 形, linetype = 形),
             linewidth = 1.5) +
-  geom_segment(data = lab, aes(x = h, xend = h + 0.38, y = y0, yend = y, colour = 形),
+  geom_segment(data = lab, aes(x = h + 0.75, xend = h + 1.15, y = y0, yend = y, colour = 形),
                linewidth = 0.5, alpha = 0.6) +
-  geom_text(data = lab, aes(x = h + 0.55, y = y, label = 形, colour = 形),
+  geom_text(data = lab, aes(x = h + 1.32, y = y, label = 形, colour = 形),
             hjust = 0, family = FONT, size = 6.0, fontface = "bold") +
   scale_colour_manual(values = SCOL) +
   scale_linetype_manual(values = SLTY) +
-  scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = c(0, HMAX + 7.2),
-                     expand = c(0, 0)) +
+  scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = XLIM, expand = c(0, 0)) +
   scale_y_continuous(labels = function(x) sprintf("%+.0f%%", x)) +
   coord_cartesian(ylim = yr) +
   labs(title = "同じ標本・同じ評価点でも、関数形で被害の出方が食い違う",
@@ -410,14 +446,16 @@ pA <- ggplot() +
        x = NULL, y = "予測収量変化（%）") +
   thm
 
-pB <- ggplot(sup, aes(x = h + 0.5, y = 100 * 標本比)) +
+# **棒は x = h に中心を置く**（上段の曲線と同じ x 規約。初稿は h + 0.5 で、
+# 37.1% の h=0 の棒が m(0) ではなく 0→1 区間の下に座っていた）。
+pB <- ggplot(sup, aes(x = h, y = 100 * 標本比)) +
   geom_col(fill = BASE, width = 0.9) +
   geom_col(data = sup[h == 0], fill = MUTED, width = 0.9) +
-  annotate("text", x = 1.1, y = 100 * sup[h == 0, 標本比] - 3.5,
+  annotate("text", x = 0.7, y = 100 * sup[h == 0, 標本比] - 3.5,
            label = sprintf("h = 0 が %.1f%%", 100 * sup[h == 0, 標本比]),
            hjust = 0, family = FONT, size = 5.4, colour = INK2) +
   # 最上段の棒は h >= HMAX をまとめた分（pmin）なので、目盛も "20+" と書く
-  scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = c(0, HMAX + 7.2),
+  scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = XLIM,
                      labels = c("0", as.character(KNOT), "15", paste0(HMAX, "+")),
                      expand = c(0, 0)) +
   scale_y_continuous(breaks = c(0, 15, 30)) +
@@ -431,12 +469,24 @@ ggsave(PNG, p, width = 12.6, height = 8.2, dpi = 200, bg = SURF)
 cat(sprintf("\n  -> %s\n", PNG))
 
 hr("4. 図から読めること（数値は上の表が正本）")
-g0 <- cu[key_ == "pool" & h == 11, est]; g1 <- cu[key_ == "bin" & h == 11, est]
-cat(sprintf("・h = 11 日で線形プールは %+.3f%%、用量ビンは %+.3f%%（差 %.3f %%pt）\n",
-            100 * g0, 100 * g1, 100 * abs(g1 - g0)))
-cat(sprintf("・h = %d 日の4形の幅は %.3f %%pt（最小 %+.3f%% / 最大 %+.3f%%）\n",
-            HMAX, 100 * (max(cu[h == HMAX, est]) - min(cu[h == HMAX, est])),
-            100 * min(cu[h == HMAX, est]), 100 * max(cu[h == HMAX, est])))
-cat(sprintf("・低用量側（h = 3 日）の幅は %.3f %%pt —— **食い違いは高用量側に集中する**\n",
-            100 * (max(cu[h == 3, est]) - min(cu[h == 3, est]))))
+# **初稿はここで h=3/11/20 の3点だけから「食い違いは高用量側に集中する」と印字していた。
+# それはこのタスク自身が §6.1 で撤回し §5-6 で禁止した、まさにその引き方である。**
+# 谷を含めて書くか、書かない。
+cat(sprintf("・4形の幅が最大になるのは h = %g 日の %.3f %%pt（最も重い %s、最も軽い %s）\n",
+            wid[.N, h], 100 * wid[.N, 幅], wid[.N, 最小], wid[.N, 最大]))
+cat(sprintf("・**ただし単調ではない。** h = %g 日で %.3f %%pt まで縮む（4形がここで交差する）ので、\n",
+            wtr$h, 100 * wtr$幅))
+cat("  「h とともに単調に開く」とは書けない。書けるのは「最大になるのは高用量側」まで\n")
+sg20 <- sigset[!is.na(上端) & 上端 >= HMAX, 形]
+cat(sprintf("・h = %g 日で5%%有意を保つのは %s —— **どちらも定式化が高用量の変化を封じている形**\n",
+            HMAX, paste(sg20, collapse = " と ")))
+cat(sprintf("  （プールは t = %.2f が h に依らず一定、ビンは h >= 11 で点推定も se も動かない）\n",
+            cu[key_ == "pool" & h == HMAX, t]))
+cat(sprintf("・h = 3 日では、低用量区間に自分の係数を持つ2形が被害を検出しない：ビン %+.3f%% (t %.2f)、\n",
+            100 * cu[key_ == "bin" & h == 3, est], cu[key_ == "bin" & h == 3, t]))
+cat(sprintf("  スプライン %+.3f%% (t %.2f)。大域的な形を課す2形は検出する：プール %+.3f%% (t %.2f)、\n",
+            100 * cu[key_ == "spl" & h == 3, est], cu[key_ == "spl" & h == 3, t],
+            100 * cu[key_ == "pool" & h == 3, est], cu[key_ == "pool" & h == 3, t]))
+cat(sprintf("  二次 %+.3f%% (t %.2f)。**割れ目は「報告式 対 それ以外」ではない**\n",
+            100 * cu[key_ == "quad" & h == 3, est], cu[key_ == "quad" & h == 3, t]))
 cat("\n完了。\n")
