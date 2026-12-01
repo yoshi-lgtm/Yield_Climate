@@ -188,8 +188,12 @@ a_m <- function(j, h) { a <- zero_a(j)
 rise <- function(j, h, Dl) { a <- a_m(j, h + Dl) - a_m(j, h)
   c(est = sum(a * coef(MOD[[j]])), se = sqrt(max(drop(t(a) %*% VC[[j]] %*% a), 0))) }
 
-HG <- sort(unique(c(seq(0, HMAX, by = 0.25), KNOT, 1, 2, 5, 6, 7, 10, 11)))
-HG <- HG[HG >= 0 & HG <= HMAX]
+# **不等式が要求するのは Q の台の上の max/min であって、作図範囲ではない**（所見1）。
+# obs_HD35 は最大 HSUP 日まで実在し、HMAX=20 はあくまで図の右端である。
+# 二次の r(h) は h の一次関数なので、20 で切ると幅が過小評価される。
+HSUP <- max(s$h)
+HG <- sort(unique(c(seq(0, HSUP, by = 0.25), KNOT, 1, 2, 5, 6, 7, 10, 11, HSUP)))
+HG <- HG[HG >= 0 & HG <= HSUP]
 rs <- rbindlist(lapply(names(RSET), function(j) rbindlist(lapply(HG, function(h) {
   z <- rise(j, h, DMAIN)
   data.table(key_ = j, 形 = NMS[[j]], h = h, Delta = DMAIN,
@@ -197,13 +201,29 @@ rs <- rbindlist(lapply(names(RSET), function(j) rbindlist(lapply(HG, function(h)
 rs[, `:=`(lo = est - CRIT * se, hi = est + CRIT * se)]
 sv(rs, "t32_rise")
 
-hr("3. r(h) = m(h+3) − m(h) の幅（修飾は標本平均。%pt）")
+# **不等式を立てるのは観測レベルの落差 r_i である**（所見2）。
+# theta_Q = E_Q[r_i] なので |theta_Q - theta_Q'| <= max_i r_i - min_i r_i。
+# 図の r(h) は修飾変数を標本平均に固定した **h 方向の断面**にすぎず、
+# プールではこれが定数（幅 0）だが、r_i は c_i・coast_i・forest_i で散らばる。
+# **幅 0 の断面に不等式を当てると、プール行（theta の Q 間幅 0.0141 > 0）で破れる。**
+ri <- rbindlist(lapply(names(RSET), function(j) {
+  v <- drop(DXS[[as.character(DMAIN)]][[j]] %*% coef(MOD[[j]]))
+  data.table(key_ = j, 形 = NMS[[j]], 観測幅_pt = 100 * (max(v) - min(v))) }))
+
+hr("3. 落差の幅：(a) h 方向の断面（修飾は標本平均） と (b) 観測レベル r_i（%pt）")
 rw <- rs[, .(最小 = min(est), 最大 = max(est), 幅_pt = 100 * (max(est) - min(est))),
          by = .(key_, 形)]
-print(rw[match(names(NMS), key_), .(形, 最小 = sprintf("%+.3f%%", 100 * 最小),
-        最大 = sprintf("%+.3f%%", 100 * 最大), 幅 = sprintf("%.4f %%pt", 幅_pt))],
+rw <- merge(rw, ri[, .(key_, 観測幅_pt)], by = "key_")
+rw <- merge(rw, pv[, .(key_, Q間の幅_pt)], by = "key_")[match(names(NMS), key_)]
+print(rw[, .(形, `断面の幅` = sprintf("%.4f", 幅_pt), `観測幅` = sprintf("%.4f", 観測幅_pt),
+             `θ の Q 間幅` = sprintf("%.4f", Q間の幅_pt),
+             `不等式` = fifelse(Q間の幅_pt <= 観測幅_pt + 1e-12, "満たす", "**破れ**"))],
       row.names = FALSE)
-cat("\n→ **線形プールの r(h) は h について厳密に定数**（幅 = 0）。だから Q を替えても動かない\n")
+stopifnot(all(rw$Q間の幅_pt <= rw$観測幅_pt + 1e-12))
+cat(sprintf("\n→ **線形プールの断面は h について厳密に定数**（幅 %.1e）。だから\n",
+            rw[key_ == "pool", 幅_pt] / 100))
+cat("  **曝露分布のシナリオを替えても theta は動かない。** それでも 0 にならないのは、\n")
+cat("  Q どうしで整備率・海岸距離・森林率の**構成**が違うからである（観測幅を参照）\n")
 
 # ----- ビンが「動かない」区間 ------------------------------------------------
 stuck <- rbindlist(lapply(names(QIDX), function(q) { i <- QIDX[[q]]
@@ -216,8 +236,10 @@ print(stuck[, .(Q, n, 動かない = sprintf("%.1f%%", 100 * 動かない比率)
                 うちb11p内 = sprintf("%.1f%%", 100 * b11p内に留まる_標本比))],
       row.names = FALSE)
 hstuck <- rs[key_ == "bin" & abs(est) < 1e-12 & h == round(h), h]
-cat(sprintf("r(h) = 0 になる整数 h：%s（h と h+3 が同じビンに入る）\n",
-            paste(hstuck, collapse = ", ")))
+hb_ <- hstuck[hstuck <= max(BRK[is.finite(BRK)])]      # 有限ビンの中の飛び石
+cat(sprintf("r(h) = 0 になる整数 h：%s、および %g 以上すべて（最上位ビンが開区間だから。\n",
+            paste(hb_, collapse = ", "), min(hstuck[hstuck > max(hb_)])))
+cat(sprintf("  標本の h は最大 %g 日まで実在する）\n", HSUP))
 
 # =============================================================================
 # 4. 検算（5本）
@@ -254,7 +276,8 @@ chk[[3]] <- data.table(検算 = "3 Q の記述統計 = t23", 対象 = cq$Q,
 cat(sprintf("検算3  平均HD35 の誤差 <= %.1e、平均整備率 <= %.1e、n は %s\n",
             max(abs(cq$平均HD35 - cq$mh_ref)), max(abs(cq$平均整備率 - cq$c_ref)),
             if (all(cq$n == cq$n_ref)) "一致" else "**不一致**"))
-stopifnot(all(cq$n == cq$n_ref), max(abs(cq$平均HD35 - cq$mh_ref)) < 1e-12)
+stopifnot(all(cq$n == cq$n_ref), max(abs(cq$平均HD35 - cq$mh_ref)) < 1e-12,
+          max(abs(cq$平均整備率 - cq$c_ref)) < 1e-12)   # 所見6：印字だけでは止まらなかった
 
 # 検算4：ビンの「動かない比率」が t23_bin_stuck.csv を再現
 bs <- fread(file.path(OUT, "t23_bin_stuck.csv"), encoding = "UTF-8")
@@ -276,11 +299,32 @@ cat(sprintf("検算5  プールの Q 間の幅 = %.4f %%pt（t23 は %.4f、誤�
             w_mine, w_ref, abs(w_mine - w_ref)))
 stopifnot(abs(w_mine - w_ref) < 1e-10)
 
+# 検算6：図の荷重生成器 a_m が、theta 側の基底生成 build_h と同じ基底を作るか
+# **a_m は build_h の別実装である**（所見4）。検算1-5 は theta 側しか通らないので、
+# TAGS や BRK・KNOT を動かすと検算は全部通ったまま**図と幅の表だけ黙って古くなる**。
+# 修飾変数を標本平均に置いた1行で突き合わせれば、その経路が閉じる。
+one <- copy(s[1])
+set(one, j = "consol30", value = CBAR); set(one, j = "coast", value = KBAR)
+set(one, j = "forest", value = FBAR)      # lv・CTRL は h を含まないので差で消える
+hchk <- c(0, 1, 2.5, 3, 6, 10, 11, 15, HMAX)
+e6 <- rbindlist(lapply(names(RSET), function(j) rbindlist(lapply(hchk, function(h) {
+  d <- as.matrix(build_h(one, h + DMAIN)[, RSET[[j]], with = FALSE]) -
+       as.matrix(build_h(one, h)[, RSET[[j]], with = FALSE])
+  data.table(key_ = j, h = h, 値 = sum(d * coef(MOD[[j]])),
+             基準 = rise(j, h, DMAIN)[["est"]]) }))))
+e6[, 誤差 := abs(値 - 基準)]
+chk[[6]] <- data.table(検算 = "6 a_m = build_h（図の基底。推定値に依存しない）",
+                       対象 = sprintf("%s h=%g", e6$key_, e6$h),
+                       値 = e6$値, 基準 = e6$基準, 誤差 = e6$誤差)
+cat(sprintf("検算6  図の a_m と theta 側の build_h が %d 点で一致。誤差 <= %.1e\n",
+            nrow(e6), max(e6$誤差)))
+stopifnot(max(e6$誤差) < 1e-12)
+
 chkd <- rbindlist(chk); sv(chkd, "t32_checks")
-cat(sprintf("\n検算5本すべて通過（最大誤差 %.1e）。**うち検算1・3・4・5 の4本が既存出力との\n",
+cat(sprintf("\n検算6本すべて通過（最大誤差 %.1e）。**うち検算1・3・4・5 の4本が既存出力との\n",
             max(chkd$誤差)))
-cat("  突き合わせ。検算2 は推定値に依存しない構成の検査である（プールの r が h に依存\n")
-cat("  しないのは代数的に確実なので、落ちるのは荷重生成器が壊れたときだけ）。\n")
+cat("  突き合わせ。検算2・6 は推定値に依存しない構成の検査である（プールの r が h に\n")
+cat("  依存しないのは代数的に確実、検算6 は図と theta が同じ基底を使っているかの確認）。\n")
 cat("  **検算1 が本丸で、「弦の落差の Q 平均」という読みが T23/T27 の theta と同じ量で\n")
 cat("  あることを 36通りで確かめている。**\n")
 
@@ -339,6 +383,7 @@ p1 <- ggplot() +
                      expand = expansion(mult = c(0.04, 0.20))) +
   scale_y_continuous(labels = function(x) sprintf("%+.0f%%", x)) +
   labs(title = sprintf("弦の落差 —— 線形プールでは、どこから %d 日足しても同じだけ下がる", DMAIN),
+       # 修飾変数を平均に固定した断面の話である（観測ごとには c_i 等で散らばる）
        subtitle = sprintf("m(h) に h から h+%d の弦を張る。黒い縦棒がその落差。修飾変数は標本平均", DMAIN),
        x = "登熟期の HD35（日）", y = "予測収量変化（%）") +
   thm
@@ -349,14 +394,15 @@ cat(sprintf("\n  -> %s\n", file.path(FIGS, "fig_t32_chords.png")))
 # ----- 図2：r(h) と Q の重み -------------------------------------------------
 rs[, 形 := factor(形, levels = NMS)]
 labR <- rs[h == HMAX, .(形, y0 = pc(est))][order(y0)]
-labR[, y := y0]; gp <- 0.07 * diff(range(pc(rs$est)))
+labR[, y := y0]; gp <- 0.07 * diff(range(pc(rs[h <= HMAX]$est)))
 for (i in seq_len(nrow(labR))[-1])
   if (labR$y[i] - labR$y[i - 1] < gp) labR$y[i] <- labR$y[i - 1] + gp
+rsfig <- rs[h <= HMAX]            # 図の右端は HMAX。幅の表は rs（台全体）を使う
 pA <- ggplot() +
   geom_hline(yintercept = 0, colour = INK, linewidth = 0.6) +
-  geom_step(data = rs[key_ == "bin"], aes(h, pc(est), colour = 形, linetype = 形),
+  geom_step(data = rsfig[key_ == "bin"], aes(h, pc(est), colour = 形, linetype = 形),
             linewidth = 1.4, direction = "hv") +
-  geom_line(data = rs[key_ != "bin"], aes(h, pc(est), colour = 形, linetype = 形),
+  geom_line(data = rsfig[key_ != "bin"], aes(h, pc(est), colour = 形, linetype = 形),
             linewidth = 1.4) +
   geom_text(data = labR, aes(x = HMAX + 0.6, y = y, label = 形, colour = 形),
             hjust = 0, family = FONT, size = 5.3, fontface = "bold") +
@@ -368,9 +414,9 @@ pA <- ggplot() +
   scale_colour_manual(values = SCOL) + scale_linetype_manual(values = SLTY) +
   scale_x_continuous(breaks = c(0, KNOT, 15, HMAX), limits = XLIM, expand = c(0, 0)) +
   scale_y_continuous(labels = function(x) sprintf("%+.1f%%", x)) +
-  labs(title = "θ は落差 r(h) を Q で平均したもの。平らなら Q は効かない",
-       subtitle = sprintf(paste("r(h) = m(h+%d) − m(h)、修飾変数は標本平均に固定。",
-                                "θ_Q 自体は観測ごとの修飾変数で計算する（検算1）"), DMAIN),
+  labs(title = "θ は落差の Q 平均。この断面が平らなら、曝露分布を替えても動かない",
+       subtitle = sprintf(paste("r(h) = m(h+%d) − m(h)、修飾変数は標本平均に固定した断面。",
+                                "θ_Q は観測ごとの修飾変数で計算する（検算1）"), DMAIN),
        x = NULL, y = "落差（%）") + thm
 
 sup <- rbindlist(lapply(c("Q_hist", "Q_2010"), function(q)
@@ -401,19 +447,23 @@ cat(sprintf("  -> %s\n", file.path(FIGS, "fig_t32_rise.png")))
 hr("6. 図から読めること（数値は上の表が正本）")
 cat(sprintf("・線形プールの落差は h によらず %+.3f%%（r(h) の幅 = %.1e）\n",
             pc(rs[key_ == "pool", est][1]), rs[key_ == "pool", max(est) - min(est)]))
-cat(sprintf("  → Q を替えても theta は %.4f %%pt しか動かない（平均曝露は 3.09 → 9.67 日と3倍以上違う）\n",
-            pv[key_ == "pool", Q間の幅_pt]))
+cat(sprintf("  → Q を替えても theta は %.4f %%pt しか動かない（平均曝露は %.2f → %.2f 日と%.1f倍違う）\n",
+            pv[key_ == "pool", Q間の幅_pt], qd[Q == "Q_hist", 平均HD35],
+            qd[Q == "Q_2010", 平均HD35],
+            qd[Q == "Q_2010", 平均HD35] / qd[Q == "Q_hist", 平均HD35]))
 for (j in c("quad", "bin", "spl"))
   cat(sprintf("・%s の落差の幅は %.3f %%pt、theta の Q 間の幅は %.4f %%pt\n",
               NMS[[j]], rw[key_ == j, 幅_pt], pv[key_ == j, Q間の幅_pt]))
-cat("\n・r(h) の振れ幅と theta の Q 感度の比（不等式が保証するのは上限 1 だけ）\n")
+cat("\n・**断面の**振れ幅と theta の Q 感度の比（プールは分母が 0 なので除く）\n")
+cat("  不等式の分母は観測幅のほうだが、曝露分布への感度を見るならこちらである\n")
 rt <- merge(rw[, .(key_, 形, 幅_pt)], pv[, .(key_, Q間の幅_pt)], by = "key_")
 rt <- rt[key_ != "pool"][match(c("quad", "bin", "spl"), key_)]
 rt[, 比 := Q間の幅_pt / 幅_pt]
 print(rt[, .(形, `r の幅` = sprintf("%.4f", 幅_pt), `θ の幅` = sprintf("%.4f", Q間の幅_pt),
              比 = sprintf("%.2f", 比))], row.names = FALSE)
-cat(sprintf("  → 比は %.2f〜%.2f。**2 倍の開きがあるので「おおむね一定」とは書かない**\n",
-            min(rt$比), max(rt$比)))
+cat(sprintf("  → 比は %.2f〜%.2f（%.1f 倍の開き）。**不等式が保証するのは比 <= 1 だけなので、\n",
+            min(rt$比), max(rt$比), max(rt$比) / min(rt$比)))
+cat("  この値が揃うことに理論的な裏づけは無い。標本のこの3つの Q での観察である**\n")
 
 cat("\n・同じ Q の中で、形をまたぐ食い違いはどれだけか\n")
 fs <- theta[Delta == DMAIN, .(最小 = min(theta), 最大 = max(theta),
