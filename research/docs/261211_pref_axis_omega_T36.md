@@ -2,7 +2,7 @@
 
 作成 2026年12月11日
 スクリプト `research/model/t36_pref_axis_omega.R`
-出力 `research/model/output/t36_{summary,by_pref,contamination,cell_weights,year_check,lopo,vs_im,sat_ladder,sat_ladder_by_pref,within_pref_variation,between_share,robustness,year_axis_summary}.csv`、ログ `t36_log.txt`
+出力 `research/model/output/t36_{summary,by_pref,contamination,cell_weights,year_check,lopo,vs_im,vs_im_loo,sat_ladder,sat_ladder_by_pref,robustness,within_pref_variation,between_share,homogeneity,year_axis_summary}.csv`（15本。スクリプト末尾が一覧と実際の出力の一致を自己検査する）、ログ `t36_log.txt`
 埋める穴 `261004_goals_and_todo.md` 残りの順序 **3「県軸の $\omega_p$ を本番スペックで」**（T18 の残り）／`261023_summary.md` §3.2.1・`261102_outline.md` §3.4 の**都県行が T11 期スペックのまま**
 
 **新しいデータも新しい推定量も入れていない。** T18 の恒等式の軸を `year` から `pref` に

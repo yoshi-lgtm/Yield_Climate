@@ -666,10 +666,19 @@ print(hom[, .(axis, mode, df, chi2 = round(wald, 2), p = signif(wald_p, 3))],
 save(hom, "t36_homogeneity")
 cat("** 比べてよいのは同じ mode の行どうしである（飽和集合が違えば別の帰無仮説）\n")
 
-cat(paste0("\n出力: research/model/output/t36_{summary,by_pref,contamination,",
-           "cell_weights,year_check,lopo,vs_im,sat_ladder,sat_ladder_by_pref,",
-           "robustness,within_pref_variation,between_share,homogeneity,",
-           "year_axis_summary}.csv\n"))
+# 15本。増やしたときにここを忘れない（/code-review 所見11）
+OUTS <- c("summary", "by_pref", "contamination", "cell_weights", "year_check",
+          "lopo", "vs_im", "vs_im_loo", "sat_ladder", "sat_ladder_by_pref",
+          "robustness", "within_pref_variation", "between_share",
+          "homogeneity", "year_axis_summary")
+cat(sprintf("\n出力 %d 本: research/model/output/t36_{%s}.csv\n",
+            length(OUTS), paste(OUTS, collapse = ",")))
+miss <- OUTS[!file.exists(file.path(OUT_DIR, paste0("t36_", OUTS, ".csv")))]
+extra <- setdiff(sub("^t36_", "", sub("\\.csv$", "",
+                 list.files(OUT_DIR, "^t36_.*\\.csv$"))), OUTS)
+if (length(miss)) cat(sprintf("  !! 書かれていない: %s\n", paste(miss, collapse = ", ")))
+if (length(extra)) cat(sprintf("  !! 一覧にない: %s\n", paste(extra, collapse = ", ")))
+if (!length(miss) && !length(extra)) cat("  一覧と実際の出力が一致している\n")
 cat("ログ: research/model/output/t36_log.txt\n")
 sink()
 close(con)
