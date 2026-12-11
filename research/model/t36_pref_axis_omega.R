@@ -65,7 +65,9 @@ save <- function(dt, name) fwrite(dt, file.path(OUT_DIR, paste0(name, ".csv")), 
 LOG <- file.path(OUT_DIR, "t36_log.txt")
 con <- file(LOG, open = "wt", encoding = "UTF-8")
 sink(con, split = TRUE)
-on.exit({ sink(); close(con) }, add = TRUE)
+# NOTE: on.exit() はトップレベルでは効かない（関数の文脈が無い）。
+# 末尾で明示的に sink() / close() する。source() 途中で落ちた場合に
+# sink が巻き戻らないのを避けるため、ここでは on.exit を使わない。
 
 PREF_NAME <- c("8" = "茨城", "9" = "栃木", "10" = "群馬",
                "11" = "埼玉", "12" = "千葉", "14" = "神奈川")
@@ -116,8 +118,9 @@ cat("\n県別の標本と曝露:\n")
 print(s[, .(n = .N, cities = uniqueN(city_id),
             mean_HD35 = round(mean(get(HEAT)), 3),
             mean_c = round(mean(consol30), 4),
-            coast_sd = round(mean(coast), 3),
-            forest_sd = round(mean(forest), 3)), by = pref][
+            # 県平均（単位は市町村断面の SD）。SD ではない
+            coast_mean = round(mean(coast), 3),
+            forest_mean = round(mean(forest), 3)), by = pref][
       order(pref)][, name := PREF_NAME[as.character(pref)]][],
       row.names = FALSE)
 
@@ -159,7 +162,19 @@ wald_equal <- function(b, V) {
 run <- function(label, slopes, levels, axis = "pref", mode = "all", sat = NULL) {
   lv <- if (axis == "pref") prefs else years
   nm <- if (axis == "pref") PREF_NAME[as.character(lv)] else as.character(lv)
-  cat(sprintf("\n======== [%s 軸 / 飽和 %s] %s ========\n", axis, mode, label))
+
+  sat_slopes <- if (!is.null(sat)) sat else if (mode == "all") slopes else character(0)
+  stopifnot(all(sat_slopes %in% slopes))
+  keep_pooled <- setdiff(slopes, sat_slopes)
+  # mode は飽和集合そのものから作り直す。sat を渡したときに引数の mode が
+  # そのまま表に載ると、D のみ飽和の行が "all" と記録されてしまう
+  mode <- if (!length(sat_slopes)) "D" else
+    if (setequal(sat_slopes, slopes)) "all" else
+      paste0("D+", paste(sat_slopes, collapse = "+"))
+  cat(sprintf("\n======== [%s 軸 / 飽和集合 {D%s} / mode %s] %s ========\n",
+              axis,
+              if (length(sat_slopes)) paste0(", ", paste(sat_slopes, collapse = ", "))
+              else "", mode, label))
 
   # --- プール式（軸にも mode にも依らない。本番 R3 はここ） ---
   rhs_pool <- c("D", slopes, levels, CTRL)
@@ -171,9 +186,6 @@ run <- function(label, slopes, levels, axis = "pref", mode = "all", sat = NULL) 
               dpool, sepool, dpool / sepool))
 
   # --- 飽和式 ---
-  sat_slopes <- if (!is.null(sat)) sat else if (mode == "all") slopes else character(0)
-  stopifnot(all(sat_slopes %in% slopes))
-  keep_pooled <- setdiff(slopes, sat_slopes)
   rhs_sat <- c(sprintf("i(%s, D)", axis),
                if (length(sat_slopes)) sprintf("i(%s, %s)", axis, sat_slopes),
                keep_pooled, levels, CTRL)
@@ -214,6 +226,9 @@ run <- function(label, slopes, levels, axis = "pref", mode = "all", sat = NULL) 
   cat(sprintf(" = %+.8f （差 %.2e）\n", tot, dpool - tot))
   cat(sprintf("        sum(omega) = %.10f   omega<0 の群 = %d / %d\n",
               sum(wD), sum(wD < 0), length(lv)))
+  # sum(Dtil^2) は §2.1（恒等式の残差の大きさ）の議論に使うので必ず出す
+  cat(sprintf("        sum(Dtil^2) = %.4f   相対誤差 = %.2e\n",
+              ss, (dpool - tot) / dpool))
   if (length(terms)) {
     for (v in names(terms))
       cat(sprintf("        汚染(%-8s) = %+.8f = プール値の %+.1f%%   sum(w) = %.2e\n",
@@ -254,7 +269,8 @@ run <- function(label, slopes, levels, axis = "pref", mode = "all", sat = NULL) 
     }
     out[[vl]] <- data.table(
       spec = label, axis = axis, mode = mode, vcov = vl,
-      delta_pool = dpool, se_pool = sepool,
+      delta_pool = dpool, se_pool = sepool, sum_Dtil2 = ss,
+      rel_err = (dpool - tot) / dpool,
       sum_omega = sum(wD), n_neg_omega = sum(wD < 0),
       wald = w[1], wald_p = w[2], wald_cond = w[3],
       main = main, se_main = sqrt(max(v_main, 0)),
@@ -573,20 +589,87 @@ if (file.exists(T19_BY)) {
               2 * pt(-abs(im_t(cmp$delta_decomp)), nrow(cmp) - 1)))
   cat(sprintf("分解の omega 加重（＝主項）%+.6f 対 プール値 %+.6f\n",
               sum(cmp$omega * cmp$delta_decomp), R3_ALL$dpool))
-  save(cmp, "t36_vs_im")
+  # 神奈川（8市町村・177行）は点推定として読まないと決めているので、
+  # 相関と等重み平均がそれ1県に依存していないかを必ず見る
+  cat("\n1県除外で相関と等重み平均がどう動くか:\n")
+  loo_im <- rbindlist(lapply(seq_len(nrow(cmp)), function(i) {
+    z <- cmp[-i]
+    data.table(dropped = cmp$name[i], cor = cor(z$delta_decomp, z$im_A),
+               mean_decomp = mean(z$delta_decomp), mean_im = mean(z$im_A),
+               t_decomp = mean(z$delta_decomp) /
+                 (sd(z$delta_decomp) / sqrt(nrow(z))))
+  }))
+  print(loo_im[, .(dropped, cor = round(cor, 3),
+                   mean_decomp = signif(mean_decomp, 4),
+                   t_decomp = round(t_decomp, 2),
+                   mean_im = signif(mean_im, 4))], row.names = FALSE)
+  cat(sprintf("全6県: 相関 %.3f, 分解の等重み平均 %+.6f\n",
+              cor(cmp$delta_decomp, cmp$im_A), mean(cmp$delta_decomp)))
+  k <- loo_im[dropped == "神奈川"]
+  cat(sprintf("神奈川を除くと: 相関 %.3f（%.3f から）, 等重み平均 %+.6f（%+.6f から）\n",
+              k$cor, cor(cmp$delta_decomp, cmp$im_A),
+              k$mean_decomp, mean(cmp$delta_decomp)))
+  save(cmp, "t36_vs_im"); save(loo_im, "t36_vs_im_loo")
 }
 
 # =============================================================================
 # 年軸での再実行（軸を替えたこと以外は同じコードであることの確認）
 # =============================================================================
-cat("\n==================== 対照：同じ関数を年軸で回す（T18 の再現） ====================\n")
-ry <- run(LAD[[3]]$lab, c(HEAT, "G", "F_"), c(Lc, Lk, Lf), axis = "year", mode = "all")
-save(rbind(ry$sum, fill = TRUE), "t36_year_axis_summary")
-cat(sprintf("\nT18 の本番値との突合: 主項 +0.00123825 対 %+.8f（差 %.2e）\n",
-            ry$sum$main[1], ry$sum$main[1] - 0.00123825222748883))
-cat(sprintf("                      汚染計 +0.00034222 対 %+.8f（差 %.2e）\n",
-            ry$sum$contam_total[1],
-            ry$sum$contam_total[1] - 0.000342223446336085))
+cat("\n==================== 対照：同じ関数を年軸で回す ====================\n")
+# mode = "all" は T18 の再現（検算E）。mode = "D" は県軸の S1 と
+# 突き合わせるための**同じ飽和集合の**年軸値（§0.7 の like-for-like 比較）
+ry  <- run(LAD[[3]]$lab, c(HEAT, "G", "F_"), c(Lc, Lk, Lf),
+           axis = "year", mode = "all")
+ryD <- run(LAD[[3]]$lab, c(HEAT, "G", "F_"), c(Lc, Lk, Lf),
+           axis = "year", mode = "D")
+save(rbind(ry$sum, ryD$sum, fill = TRUE), "t36_year_axis_summary")
 
-cat("\n出力: research/model/output/t36_{summary,by_pref,contamination,cell_weights,year_check,lopo,vs_im,year_axis_summary}.csv\n")
+# --- 検算E：T18 の出力ファイルと突き合わせる（定数の貼り付けではなく） ---
+cat("\n==================== 検算E：T18 の出力ファイルとの突合 ====================\n")
+T18_SUM <- file.path(OUT_DIR, "t18_summary.csv")
+if (file.exists(T18_SUM)) {
+  t18s <- fread(T18_SUM, encoding = "UTF-8")[grepl("coast", spec) &
+                                               vcov == "cluster_city"]
+  stopifnot(nrow(t18s) == 1L)
+  cat(sprintf("主項  : 本稿 %+.11f 対 t18_summary.csv %+.11f（差 %.2e）\n",
+              ry$sum$main[1], t18s$main[1], ry$sum$main[1] - t18s$main[1]))
+  cat(sprintf("汚染計: 本稿 %+.11f 対 t18_summary.csv %+.11f（差 %.2e）\n",
+              ry$sum$contam_total[1], t18s$contam_total[1],
+              ry$sum$contam_total[1] - t18s$contam_total[1]))
+  cat(sprintf("プール: 本稿 %+.11f 対 t18_summary.csv %+.11f（差 %.2e）\n",
+              ry$dpool, t18s$delta_pool[1], ry$dpool - t18s$delta_pool[1]))
+  t18c <- fread(file.path(OUT_DIR, "t18_contamination.csv"),
+                encoding = "UTF-8")[grepl("coast", spec)]
+  myct <- ry$contam[, .(source, value)]
+  cmpct <- merge(myct, t18c[, .(source, t18 = value)], by = "source")
+  cat("汚染の内訳:\n")
+  print(cmpct[, .(source, mine = signif(value, 8), t18 = signif(t18, 8),
+                  diff = signif(value - t18, 2))], row.names = FALSE)
+  cat(sprintf("内訳の最大差 = %.2e\n", max(abs(cmpct$value - cmpct$t18))))
+} else {
+  cat("t18_summary.csv が無いので検算E は飛ばした\n")
+}
+
+# --- §0.7 の like-for-like：同じ飽和集合での年軸と県軸の同質性検定 ---
+cat("\n==================== 同質性検定：軸 × 飽和集合（like-for-like） ====================\n")
+hom <- rbindlist(list(
+  ryD$sum[vcov == "cluster_city", .(axis, mode, df = length(years) - 1L,
+                                    wald, wald_p)],
+  ry$sum[vcov == "cluster_city",  .(axis, mode, df = length(years) - 1L,
+                                    wald, wald_p)],
+  sm[spec == LAD[[3]]$lab & mode == "D" & vcov == "cluster_city",
+     .(axis, mode, df = length(prefs) - 1L, wald, wald_p)],
+  sm[spec == LAD[[3]]$lab & mode == "all" & vcov == "cluster_city",
+     .(axis, mode, df = length(prefs) - 1L, wald, wald_p)]))
+print(hom[, .(axis, mode, df, chi2 = round(wald, 2), p = signif(wald_p, 3))],
+      row.names = FALSE)
+save(hom, "t36_homogeneity")
+cat("** 比べてよいのは同じ mode の行どうしである（飽和集合が違えば別の帰無仮説）\n")
+
+cat(paste0("\n出力: research/model/output/t36_{summary,by_pref,contamination,",
+           "cell_weights,year_check,lopo,vs_im,sat_ladder,sat_ladder_by_pref,",
+           "robustness,within_pref_variation,between_share,homogeneity,",
+           "year_axis_summary}.csv\n"))
 cat("ログ: research/model/output/t36_log.txt\n")
+sink()
+close(con)
