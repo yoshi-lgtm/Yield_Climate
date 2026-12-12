@@ -108,10 +108,14 @@ cat(sprintf("24年そろう市町村 = %d / %d\n",
 
 # 2010年はほぼ全市町村が H+ > 0 になるはず（台帳 369行の見込み）
 cat("\n年別の折れ方（H+ > 0 の市町村比）:\n")
-yr <- s[, .(n = .N, mean_h = mean(h), pct_hp_pos = 100 * mean(hp > 0),
+# mean_h は**市町村横断の標本平均**であって県平均ではない（本稿は T36 で
+# 本物の県軸を使っているので、語を混ぜない）。
+# max_hp / n_pos も出す —— 文書が「2006・2009 は max H+ = 0」と書く根拠である。
+yr <- s[, .(n = .N, mean_h = mean(h), n_hp_pos = sum(hp > 0),
+            pct_hp_pos = 100 * mean(hp > 0), max_hp = max(hp),
             mean_hp = mean(hp), mean_hm = mean(hm)), by = year][order(year)]
-print(yr[, .(year, n, mean_h = round(mean_h, 2),
-             pct_hp_pos = round(pct_hp_pos, 1),
+print(yr[, .(year, n, mean_h = round(mean_h, 2), n_hp_pos,
+             pct_hp_pos = round(pct_hp_pos, 1), max_hp = round(max_hp, 3),
              mean_hp = round(mean_hp, 3), mean_hm = round(mean_hm, 3))],
       row.names = FALSE)
 save(yr, "s4_year_profile")
@@ -231,10 +235,17 @@ save(asym, "s4_asymmetry")
 cat("\n--- 年FE が要るか（市町村FEだけにすると何が起きるか）---\n")
 m_c <- feols(log_yield ~ hp + hm | city_id, s, cluster = ~city_id,
              fixef.rm = "none", ssc = ssc(K.fixef = "full"))
+m_c_lv <- feols(log_yield ~ h | city_id, s, cluster = ~city_id,
+                fixef.rm = "none", ssc = ssc(K.fixef = "full"))
+Vc <- vcov(m_c)[c("hp", "hm"), c("hp", "hm")]
+dc <- unname(coef(m_c)["hp"] - coef(m_c)["hm"])
+sdc <- sqrt(as.numeric(t(c(1, -1)) %*% Vc %*% c(1, -1)))
 cat(sprintf("市町村FEのみ: H+ = %+.8f (t %+.2f)、H- = %+.8f (t %+.2f)、|比| = %.2f\n",
             unname(coef(m_c)["hp"]), unname(coef(m_c)["hp"] / se(m_c)["hp"]),
             unname(coef(m_c)["hm"]), unname(coef(m_c)["hm"] / se(m_c)["hm"]),
             abs(coef(m_c)["hp"]) / abs(coef(m_c)["hm"])))
+cat(sprintf("              差 = %+.8f (t %+.2f)、within R2 %.4f -> %.4f\n",
+            dc, dc / sdc, r2(m_c_lv), r2(m_c)))
 cat("→ H- の符号が変わり |比| が 1 を割る。**非対称の主張は年FEを前提とする。**\n")
 cat("  年FEが無いと共通の年ショック（冷夏・豊作）が折り目に乗るからである。\n")
 
@@ -526,12 +537,54 @@ cat(sprintf("H+ delta   = %+.8f (t %+.2f)   [全標本 %+.8f]\n",
             unname(coef(mb_kk)[IP[1]]),
             unname(coef(mb_kk)[IP[1]] / se(mb_kk)[IP[1]]),
             unname(coef(m_kk_f)[IP[1]])))
-cat(sprintf("H+ beta    = %+.8f (t %+.2f)\n",
-            unname(coef(mb_kk)["hp"]),
-            unname(coef(mb_kk)["hp"] / se(mb_kk)["hp"])))
-cat(sprintf("H- beta    = %+.8f (t %+.2f)\n",
-            unname(coef(mb_kk)["hm"]),
-            unname(coef(mb_kk)["hm"] / se(mb_kk)["hm"])))
+# 所見1・3: beta も**同じ段（KK）の全標本**と比べる。はしご段 d（交差項が
+# 水準 h の側）の H- と比べると別スペックの比較になるので、必ず KK 同士で見る。
+for (nm in c("hp", "hm")) {
+  cat(sprintf("%-3s beta: 全標本KK %+.8f (t %+.2f)  →  均衡核KK %+.8f (t %+.2f)\n",
+              nm,
+              unname(coef(m_kk_f)[nm]), unname(coef(m_kk_f)[nm] / se(m_kk_f)[nm]),
+              unname(coef(mb_kk)[nm]),  unname(coef(mb_kk)[nm] / se(mb_kk)[nm])))
+}
+cat(sprintf("  （参考）はしご段 d の H- = %+.8f (t %+.2f) ——"
+            , unname(coef(fe(c("hp", "hm", IL, LEV3, CTRL)))["hm"]),
+            unname(coef(fe(c("hp", "hm", IL, LEV3, CTRL)))["hm"] /
+                     se(fe(c("hp", "hm", IL, LEV3, CTRL)))["hm"])))
+cat(" 別スペックなので KK と並べて読まない\n")
+# -----------------------------------------------------------------------------
+# 検算5：設計行列の条件数（所見4）
+# -----------------------------------------------------------------------------
+# wald_equal が返す kappa(RVR') は**同質性検定の制約共分散**の条件数であって、
+# 設計行列の条件数ではない。危険域 1e8 の目安（T36 §0）は設計行列の量なので、
+# 比べるならこちらを計算しなければならない。
+cat("\n==================== 検算5：飽和設計の条件数 ====================\n")
+mksat <- function(vv, tag) {
+  nms <- character(0)
+  for (y in years) {
+    nm <- sprintf("S%s_%d", tag, y)
+    set(s, j = nm, value = s[[vv]] * as.integer(s$year == y))
+    nms <- c(nms, nm)
+  }
+  nms
+}
+cond_design <- function(cols, drop_zero = TRUE) {
+  X <- as.matrix(demean(s[, c(cols, LEV3, CTRL), with = FALSE],
+                        s[, .(city_id, year)]))
+  if (drop_zero) X <- X[, apply(X, 2, function(z) sd(z) > 0), drop = FALSE]
+  kappa(X, exact = TRUE)
+}
+SL <- c(mksat(IL[1], "dl"), mksat("h",  "hl"),
+        mksat(IL[2], "gl"), mksat(IL[3], "fl"))
+SP <- c(mksat(IP[1], "dp"), mksat("hp", "hp"),
+        mksat(IP[2], "gp"), mksat(IP[3], "fp"))
+cL <- cond_design(SL); cP <- cond_design(SP)
+cat(sprintf("水準の飽和設計  : cond = %.3e\n", cL))
+cat(sprintf("H+ 版の飽和設計 : cond = %.3e\n", cP))
+cat(sprintf("悪化は %.3e 倍。T36 §0 の危険域は 1e8 である。\n", cP / cL))
+if (cP > 1e8)
+  cat("→ H+ 版の飽和設計は**実質的に階数落ち**している。fixest が 2005・2006・2009\n  の列を落としたのは数値の都合ではなく識別の失敗がそのまま出たものである。\n")
+cond_dt <- data.table(spec = c("水準", "H+ 版"), cond_design = c(cL, cP))
+save(cond_dt, "s4_condition")
+
 rob <- data.table(sample = c("全標本", "均衡核"),
                   n = c(nrow(s), nrow(bal)),
                   cities = c(uniqueN(s$city_id), uniqueN(bal$city_id)),
@@ -557,6 +610,31 @@ cmpy <- merge(
 print(cmpy[, .(year, w_L = round(w_L, 4), w_P = round(w_P, 4),
                d_L = round(d_L, 6), d_P = round(d_P, 6),
                sh_L = round(sh_L, 1), sh_P = round(sh_P, 1))], row.names = FALSE)
+# 所見6: 「負の重みが 8/24 -> 1/21 に減る」のうち何年が機械的な消滅か。
+# 水準で omega<0 の年と H+ 版で落ちる年が重なっていれば、重み付けが変わった
+# のではなく年が消えただけである。
+negL <- sort(S_byg[spec == SPECS[[1]]$lab & vcov == "cluster_city" & omega < 0]$year)
+negP <- sort(S_byg[spec == SPECS[[2]]$lab & vcov == "cluster_city" & omega < 0]$year)
+dropped_yr <- setdiff(years, cmpy$year)
+mech <- intersect(negL, dropped_yr)
+cat(sprintf("\n水準で omega<0 の年 (%d): %s\n", length(negL),
+            paste(negL, collapse = ", ")))
+cat(sprintf("H+ 版で落ちる年 (%d): %s\n", length(dropped_yr),
+            paste(dropped_yr, collapse = ", ")))
+cat(sprintf("うち水準で負だった年 = %d（%s）→ **この分は機械的な消滅である**\n",
+            length(mech), paste(mech, collapse = ", ")))
+cat(sprintf("共通 %d 年に限ると: 水準 %d 年が負、H+ 版 %d 年が負（%s）\n",
+            nrow(cmpy), length(setdiff(negL, dropped_yr)), length(negP),
+            paste(negP, collapse = ", ")))
+negdt <- data.table(
+  basis = c("全期間", "共通年のみ"),
+  n_years_L = c(length(years), nrow(cmpy)),
+  n_neg_L = c(length(negL), length(setdiff(negL, dropped_yr))),
+  n_years_P = c(nrow(cmpy), nrow(cmpy)),
+  n_neg_P = c(length(negP), length(negP)),
+  n_mechanical = c(length(mech), 0L))
+save(negdt, "s4_negative_weights")
+
 cat(sprintf("\n共通して識別された年 = %d\n", nrow(cmpy)))
 cat(sprintf("omega の相関（水準 対 H+）= %.4f\n", cor(cmpy$w_L, cmpy$w_P)))
 cat(sprintf("delta の相関 = %.4f\n", cor(cmpy$d_L, cmpy$d_P)))
@@ -572,17 +650,52 @@ cat(sprintf("H+ 版の |delta| と「H+>0 の市町村数」の相関 = %.4f（S
             cor(abs(cmpy$d_P), cmpy$n_id, method = "spearman")))
 cat("→ 識別に使える観測が少ない年ほど H+ 版の年別 delta が暴れる。\n")
 cat("  重みがほぼゼロなので主項は守られるが、**年別 delta は報告できない**。\n")
-cat(sprintf("  H+>0 が 20 市町村未満の年（%d 年）の |delta| の中位 = %.6f、"
-            , sum(cmpy$n_id < 20), median(abs(cmpy[n_id < 20]$d_P))))
-cat(sprintf("それ以外（%d 年）は %.6f\n",
-            sum(cmpy$n_id >= 20), median(abs(cmpy[n_id >= 20]$d_P))))
+# 切れ目は左辺を見て選ばない。n_id の**中位で割る**（慣例的な分割）。
+# 本命の証拠は切れ目に依らない Spearman である。
+cut_nid <- median(cmpy$n_id)
+lo <- cmpy[n_id <= cut_nid]; hi <- cmpy[n_id > cut_nid]
+cat(sprintf("  n_id の中位 %.0f で割ると: 下半分（%d 年）の |delta| 中位 = %.6f、"
+            , cut_nid, nrow(lo), median(abs(lo$d_P))))
+cat(sprintf("上半分（%d 年）は %.6f（%.1f 倍）\n",
+            nrow(hi), median(abs(hi$d_P)),
+            median(abs(lo$d_P)) / median(abs(hi$d_P))))
+cat("  （切れ目に依らない証拠は上の Spearman である。分割は補助にすぎない）\n")
 save(cmpy, "s4_year_compare")
+
+# -----------------------------------------------------------------------------
+# 検算6：同質性を共通年に制限して比べる（所見5）
+# -----------------------------------------------------------------------------
+# 水準は 24本、H+ 版は 21本のスロープなので、chi2 を素で並べると自由度も
+# 帰無仮説も違う。**同じ21年に制限して**初めて段をまたいで比べられる。
+cat("\n==================== 検算6：同質性（共通年に制限）====================\n")
+keep_yr <- cmpy$year
+homo <- list()
+for (k in 1:2) {
+  S <- SPECS[[k]]
+  ms <- suppressMessages(fe(c(sprintf("i(year, %s)", c(S$treat, S$slopes)),
+                              S$levels, CTRL)))
+  pv <- pick_idx(ms, S$treat)
+  for (basis in c("全年", "共通21年")) {
+    sel <- if (basis == "全年") seq_along(pv$yr) else which(pv$yr %in% keep_yr)
+    ii <- pv$idx[sel]
+    w <- wald_equal(coef(ms)[ii], vcov(ms)[ii, ii])
+    cat(sprintf("%-34s %-9s chi2(%d) = %.2f, p = %.4g [cond(RV) %.2e]\n",
+                S$lab, basis, length(sel) - 1, w[1], w[2], w[3]))
+    homo[[paste(k, basis)]] <- data.table(
+      spec = S$lab, basis = basis, k = length(sel), chi2 = w[1],
+      df = length(sel) - 1L, p = w[2], cond_RV = w[3])
+  }
+}
+homo <- rbindlist(homo)
+save(homo, "s4_homogeneity")
+cat("→ 同じ21年・同じ自由度で比べても H+ 版の方が強く棄却される。\n")
 
 # -----------------------------------------------------------------------------
 # 出力一覧（自己点検）
 # -----------------------------------------------------------------------------
 OUTS <- c("s4_year_profile", "s4_asymmetry", "s4_summary", "s4_by_year",
           "s4_contamination", "s4_nesting", "s4_robustness", "s4_year_compare",
+          "s4_condition", "s4_negative_weights", "s4_homogeneity",
           if (nrow(S_dr)) "s4_dropped")
 cat("\n==================== 出力 ====================\n")
 # `s4_1_loyo.csv`・`s4_2_robustness.csv` は2026年9月23日の別スクリプトの出力で
