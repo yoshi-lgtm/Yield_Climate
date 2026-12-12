@@ -38,6 +38,8 @@ heat は登熟期窓なので、本番スペックで固定暦月を使い続け
 ----
   research/model/output/t16_windows.csv
       city_id, year, {gdd_,fix_}{HD35,HDD35,HDD35_tmax,GSR_rip,APCP_rip,n_days}
+  research/model/output/t16_window_overlap.csv
+      固定暦窓と登熟期窓の重なり（日数で測る。文書 §0.4 が引く値の出所）
 
 検算
 ----
@@ -183,6 +185,11 @@ if __name__ == "__main__":
         {y: pd.Timestamp(year=int(y), month=7, day=1).dayofyear
          for y in hv["year"].unique()}).astype(float)
     f_e = f_s + 61.0
+    # 7月31日の DOY は年で違う（閏年は 213、平年は 212）。7月1日を年ごとに
+    # 求めているのに、ここだけ 212 を直書きしては暦の扱いが不整合になる。
+    jul31 = hv["year"].map(
+        {y: pd.Timestamp(year=int(y), month=7, day=31).dayofyear
+         for y in hv["year"].unique()}).astype(float)
     ov = np.maximum(0.0, np.minimum(f_e, r_e) - np.maximum(f_s, r_s) + 1.0)
     rl = r_e - r_s + 1.0
     lap = pd.DataFrame([{
@@ -192,7 +199,7 @@ if __name__ == "__main__":
         "fixed_days_outside_ripening": 62.0 - ov.mean(),
         "fixed_pct_outside": 100.0 * (62.0 - ov.mean()) / 62.0,
         "ripening_days_missed": (rl - ov).mean(),
-        "pct_heading_by_jul31": 100.0 * (r_s <= 212).mean(),
+        "pct_heading_by_jul31": 100.0 * (r_s <= jul31).mean(),
         "pct_ripening_ends_after_aug31": 100.0 * (r_e > f_e).mean(),
         "heading_doy_mean": r_s.mean(),
         "heading_doy_median": r_s.median(),
@@ -209,7 +216,7 @@ if __name__ == "__main__":
           "（登熟期窓が8/31より後に終わるのが %.1f%%）"
           % ((rl - ov).mean(), 100.0 * (r_e > f_e).mean()))
     print("  出穂が7/31以前の city-year は %.1f%%"
-          % (100.0 * (r_s <= 212).mean()))
+          % (100.0 * (r_s <= jul31).mean()))
     lap.to_csv("research/model/output/t16_window_overlap.csv",
                index=False, encoding="utf-8-sig")
 

@@ -6,7 +6,9 @@
 #
 # 前提 : research/model/t16_build_windows.py を先に走らせること（fix_ と gdd_ を作る）
 # 出力 : research/model/output/t16_{summary,by_year,contamination,controls,
-#        identity,exposure}.csv と t16_log.txt
+#        identity,exposure,common_sample}.csv と t16_log.txt
+#        （窓そのものと重なりの診断は t16_build_windows.py が出す:
+#         t16_windows.csv, t16_window_overlap.csv）
 #
 # -----------------------------------------------------------------------------
 # 問い（`261004_goals_and_todo.md` T16）
@@ -104,8 +106,10 @@ print(ex[, .(window, n_ok, mean = round(mean, 3), sd = round(sd, 3),
              zero_pct = round(zero_pct, 1), max,
              corr_obs = round(corr_obs, 4))], row.names = FALSE)
 save_csv(ex, "t16_exposure")
-cat("\n固定暦月(7-8月)は曝露が大きい。関東の出穂は8月中旬なので、7月の高温は\n")
-cat("**登熟期ではなく出穂前**に当たる。窓が違うだけでなく**測っている生育段階が違う**。\n")
+cat("\n固定暦月(7-8月)は曝露が大きい。窓が違うだけでなく**測っている生育段階が違う**。\n")
+cat("重なりは日数で測ってある（t16_build_windows.py の出力 t16_window_overlap.csv）——\n")
+cat("出穂は**8月上旬**（中位 DOY 220）で、重なりは登熟期窓の 51.3%、固定暦窓の\n")
+cat("59.0% は登熟期の外、登熟期の 24.12 日（主に9月）を取り落とす。\n")
 
 # -----------------------------------------------------------------------------
 # 推定の道具（S4 と同じ FWL 恒等式分解を年軸で回す）
@@ -307,7 +311,11 @@ for (p in c("GSR", "APCP")) {
               p, max(abs(a[g] - b[g])), sum(g)))
   stopifnot(max(abs(a[g] - b[g])) < 1e-9)
 }
-fa <- S[window == WINS[[1]]$lab]
+# 窓はタグで特定する（WINS は line 80 で絞られるので添字では当てにならない）
+FIXLAB <- vapply(Filter(function(z) z$tag == "fix_", WINS),
+                 function(z) z$lab, "")
+stopifnot(length(FIXLAB) == 1)
+fa <- S[window == FIXLAB]
 if (nrow(fa) == 2) {
   cat(sprintf(paste0("→ 一致する。だから固定暦月セルの2行は同一の回帰である",
                      "（delta の差 %.2e、omega_2010 の差 %.2e）。\n"),
@@ -321,7 +329,7 @@ if (nrow(fa) == 2) {
 cat("\n==================== 検算4：コントロールの揃え方（旧 T13）====================\n")
 # 固定暦月の窓は上の検算3 でコントロールが同一と分かっているので外す
 # （差がゼロの行を「動かなかった」と読ませてはいけない）。
-cw <- dcast(S[window %in% S[ctrl == "窓ベース"]$window & window != WINS[[1]]$lab],
+cw <- dcast(S[window %in% S[ctrl == "窓ベース"]$window & window != FIXLAB],
             window ~ ctrl, value.var = c("delta_pool", "t_pool", "cont_pct", "n"))
 setnames(cw, gsub("固定暦月", "fix", gsub("窓ベース", "win", names(cw))))
 print(cw[, .(window, d_fix = round(delta_pool_fix, 8), d_win = round(delta_pool_win, 8),
@@ -367,7 +375,25 @@ print(cmp[, .(window, n_own, n_cmn, d_own = round(d_own, 8),
 save_csv(SC, "t16_common_sample")
 cat(sprintf("\n共通標本にしたときの delta の変化は最大 %.2f%%。\n",
             max(abs(cmp$d_pct))))
-cat("→ **窓ごとの差は標本の差では説明できない。** 窓そのものの違いである。\n")
+# 「標本の差ではない」と言えるのは、窓間の差（固定暦月は本番の 24%）に比べて
+# 標本を揃えた変化が小さく、**かつ固定暦月については差が縮まらない**ときだけ。
+# 無条件に書かず、その2つを確かめてから書く。
+fixrow <- cmp[window == FIXLAB]
+base_d <- cmp[window == "c. GDD ＋ 実測アンカー（本番）"]$d_cmn
+gap_pct <- 100 * (1 - fixrow$d_cmn / base_d)
+stopifnot(nrow(fixrow) == 1, fixrow$d_pct < 0)   # 固定暦月は縮まらず、むしろ下がる
+if (max(abs(cmp$d_pct)) < 0.5 * gap_pct) {
+  cat(sprintf(paste0("→ **窓ごとの差は標本の差では説明できない。** 固定暦月と本番の",
+                     "開きは %.1f%% で、標本をそろえた変化（最大 %.2f%%）の",
+                     " %.0f 倍である。\n"),
+              gap_pct, max(abs(cmp$d_pct)), gap_pct / max(abs(cmp$d_pct))))
+  cat(sprintf("  しかも固定暦月は共通標本で **%.2f%%** とさらに下がる。\n",
+              fixrow$d_pct))
+} else {
+  cat("→ **注意: 標本をそろえた変化が窓間の差に比べて小さくない。**\n")
+}
+cat(sprintf("  （clim_ は共通標本で %.2f%% 動く。本番との開きの一部は標本由来である）\n",
+            cmp[window == "e. 置き場所を平年に固定（T24）"]$d_pct))
 
 # -----------------------------------------------------------------------------
 # 本題：重みの集中はどの窓でも起きるか
@@ -381,6 +407,29 @@ cat(sprintf("\nomega_2010 の範囲 %.4f 〜 %.4f、HHI の範囲 %.4f 〜 %.4f�
 cat(sprintf("負の重みは %d 〜 %d 年\n", min(S$n_neg), max(S$n_neg)))
 cat(sprintf("同質性はどのセルでも棄却されるか: p の最大 = %.4g（%d セル中 %d セルで p<0.05）\n",
             max(S$p_homo), nrow(S), sum(S$p_homo < 0.05)))
+
+# chi2 を段をまたいで読む前に、制約共分散 RVR' の条件数を見る（S4 の所見4・5 の教訓）。
+# 危険域は 1e8（T36 §0）。これは設計行列の条件数とは別の量である。
+cat("\n同質性検定の RVR' の条件数（chi2 の精度。危険域 1e8）\n")
+print(S[order(-cond_RV), .(window, ctrl, chi2 = round(chi2, 2),
+                           cond_RV = signif(cond_RV, 3))], row.names = FALSE)
+stopifnot(max(S$cond_RV) < 1e8)
+cat(sprintf("最大 %.2e（%s / %s）。最小 %.2e。倍率 %.1f 倍。\n",
+            max(S$cond_RV), S[which.max(cond_RV)]$window,
+            S[which.max(cond_RV)]$ctrl, min(S$cond_RV),
+            max(S$cond_RV) / min(S$cond_RV)))
+# 外れ値は gdd_ の**2セルとも**なので、最大を1つ除くだけでは群の比較にならない。
+# 最大の半分より下を「他の群」とする。
+oth <- S[cond_RV < 0.5 * max(cond_RV)]$cond_RV
+hi <- S[cond_RV >= 0.5 * max(cond_RV)]
+cat(sprintf("外れ値の群 (%d セル): %s\n", nrow(hi),
+            paste(sprintf("%.2e", sort(hi$cond_RV)), collapse = ", ")))
+cat(sprintf("他の群 (%d セル): %.2e 〜 %.2e\n",
+            length(oth), min(oth), max(oth)))
+cat(sprintf(paste0("→ どのセルも危険域には遠い。ただし最大のセルは他の %.0f〜%.0f 倍で、",
+                   "\n  **その chi2 (%.2f) を引くときはこの外れ値を併記する**。\n"),
+            max(S$cond_RV) / max(oth), max(S$cond_RV) / min(oth),
+            S[which.max(cond_RV)]$chi2))
 
 # 年別 omega の窓間相関
 cat("\n年別 omega の窓間相関（固定暦月コントロール）\n")
