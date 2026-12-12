@@ -78,11 +78,17 @@ id1 <- rbindlist(lapply(c(33L, 34L, 35L), function(c0) {
 print(id1, row.names = FALSE)
 stopifnot(all(id1$max_abs_diff == 0))
 
+# rowSums(na.rm = FALSE) なので、窓が張れない4行（obs_ 列が全欠測）は NA に
+# なり ok から落ちる。na.rm = TRUE にすると全欠測の行の合計が 0 になって
+# obs_n_days の欠測と見かけ上「一致」してしまうので、そうしてはいけない。
 tot <- rowSums(as.matrix(d0[, mb_names(), with = FALSE]))
 nd <- d0$obs_n_days
 ok <- is.finite(tot) & is.finite(nd)
-cat(sprintf("sum_all mb_b（mb_nan 含む） = obs_n_days : 最大差 %.3e（不一致 %d 行）\n",
-            max(abs(tot[ok] - nd[ok])), sum(abs(tot[ok] - nd[ok]) > 0)))
+cat(sprintf(paste("sum_all mb_b（mb_nan 含む） = obs_n_days :",
+                  "最大差 %.3e（%d 行で比較、不一致 %d 行。",
+                  "窓が張れない %d 行は両辺とも欠測なので除く）\n"),
+            max(abs(tot[ok] - nd[ok])), sum(ok),
+            sum(abs(tot[ok] - nd[ok]) > 0), nrow(d0) - sum(ok)))
 stopifnot(max(abs(tot[ok] - nd[ok])) == 0)
 cat(sprintf("obs_mb_nan の合計 = %.0f 日（窓内に TMP_max の欠測は無い）\n",
             sum(d0$obs_mb_nan, na.rm = TRUE)))
