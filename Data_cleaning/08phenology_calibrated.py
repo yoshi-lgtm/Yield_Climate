@@ -150,6 +150,7 @@ def build_windows(daily, heading, lengths):
     # 県別の実測登熟日数ぶんの窓。県ごとに長さが違うので県別に集計して縦結合する。
     per_pref = []
     per_pref_bins = []
+    per_pref_daybins = []
     for pc, L in lengths.items():
         sub_head = heading[heading["pref_code"] == pc]
         if sub_head.empty:
@@ -160,10 +161,14 @@ def build_windows(daily, heading, lengths):
         b = ph.window_bins(w, "obs_")
         if b is not None:
             per_pref_bins.append(b)
+        # 日数ビン（滞在時間ビンとは別の対象。恒等式が閉じるのはこちら）
+        per_pref_daybins.append(ph.window_day_bins(w, "obs_"))
     if per_pref:
         pieces.append(pd.concat(per_pref, ignore_index=True))
     if per_pref_bins:
         pieces.append(pd.concat(per_pref_bins, ignore_index=True))
+    if per_pref_daybins:
+        pieces.append(pd.concat(per_pref_daybins, ignore_index=True))
 
     # 比較用の固定長窓
     for days, tag in ((20, "c20_"), (40, "c40_"), (50, "c50_")):
@@ -173,6 +178,7 @@ def build_windows(daily, heading, lengths):
             b = ph.window_bins(w, tag)
             if b is not None:
                 pieces.append(b)
+            pieces.append(ph.window_day_bins(w, tag))
 
     pieces.append(ph.fixed_month_heat(daily))
 
