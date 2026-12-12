@@ -191,6 +191,41 @@ def degree_days_in_bins(tn, tx, edges):
 BIN_EDGES = list(range(12, 40, 2))  # 12,14,...,38 -> 2℃刻み、38℃以上は開区間
 
 
+# ---------------------------------------------------------------- 日数ビン
+# 上の degree_days_in_bins とは別の対象を測る。混同しないこと。
+#   bin_* : 日内に各階級へ「滞在した時間」（S&R の本来の対象）。日数ではない
+#   mb_*  : 日最高気温が各階級に入った「日数」 1[TMP_max in [e_b, e_b+1))
+# HD35 は日数なので、恒等式 HD35 = sum_{b>=35} mb_b が閉じるのは mb_* の側だけ
+# である（`261206_threshold_distribution_policy.md` §0.0 の誤り1）。
+# 切れ目に 33・34・35 をすべて含めるので、閾値のはしご3段すべてで
+#   HD33 = sum_{b>=33} mb_b,  HD34 = sum_{b>=34} mb_b,  HD35 = sum_{b>=35} mb_b
+# が厳密に成立する。
+DAY_BIN_EDGES = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 33, 34, 35, 36, 38]
+
+
+def day_count_bins(tx, edges):
+    """日最高気温が各ビン [edges[k], edges[k+1]) に入った日数（0/1）を返す。
+
+    両端は開区間（edges[0] 未満 / edges[-1] 以上）。TMP_max が欠測の日は
+    どのビンにも入れず `mb_nan` に数える。したがって列は**網羅的かつ排他的**で、
+    1日あたりの合計はちょうど 1 になる（窓で合計すれば窓長に一致する）。
+    """
+    tx = np.asarray(tx, dtype=float)
+    ok = np.isfinite(tx)
+    cols = {}
+    cols["mb_below_" + str(edges[0])] = (ok & (tx < edges[0])).astype(float)
+    for k in range(len(edges) - 1):
+        lo, hi = edges[k], edges[k + 1]
+        cols["mb_" + str(lo) + "_" + str(hi)] = (ok & (tx >= lo) & (tx < hi)).astype(float)
+    cols["mb_" + str(edges[-1]) + "plus"] = (ok & (tx >= edges[-1])).astype(float)
+    cols["mb_nan"] = (~ok).astype(float)
+    return pd.DataFrame(cols)
+
+
+# 連続な曝露（HD35 は整数なので Hansen (1999) の Assumption 7/8 に抵触する）
+HEAT_THRESHOLDS = (33.0, 34.0, 35.0)
+
+
 # %%
 # ---------------------------------------------------------------- 窓集計
 def window_aggregate(df, heading, start_offset, end_offset, prefix):
@@ -208,7 +243,40 @@ def window_aggregate(df, heading, start_offset, end_offset, prefix):
     w["hd35"] = (w["TMP_max"] >= 35.0).astype(float)
     w["night26"] = (w["TMP_min"] >= 26.0).astype(float)  # 高温登熟には夜温も効く
 
+    # --- 連続な曝露：日数のほかに「滞在時間」と「度日」を作る（S3 ①・③）---
+    #   HD{c}      : 1[TMP_max >= c] の日数（既存。整数）
+    #   HT{c}      : 正弦内挿で c を超えていた時間の合計（日換算。連続）
+    #   HDD{c}     : 同じ正弦内挿による超過分の積分 ＝ S&R の度日（連続）
+    #   HDD{c}_tmax: sum (TMP_max - c)+ 。日最高だけで決まる版
+    # HD と HDD{c}_tmax は同じ日最高に依るので、両者の差は**超過の大きさ**だけ
+    # である。HT・HDD は日内の継続時間も使うので差が2つになる。
+    # 用量依存が「日数が超過の大きさを捨てていること」の産物かを見るなら、
+    # 変える要素が1つの HDD{c}_tmax が最も直接の対照である。
+    sine_ok = None
+    for c in HEAT_THRESHOLDS:
+        tag = str(int(c))
+        frac, dd = _above_threshold_days(w["TMP_min"].values, w["TMP_max"].values, c)
+        w["ht" + tag] = frac
+        w["hdd" + tag] = dd
+        w["hdd" + tag + "_tmax"] = np.maximum(w["TMP_max"] - c, 0.0)
+        if sine_ok is None:
+            sine_ok = np.isfinite(frac)
+    # 正弦内挿は TMP_min を要るので、HD（TMP_max だけ）より欠測が多くなりうる。
+    # 日数を併せて出して、下流で日集合のずれを監査できるようにする。
+    w["sine_ok"] = sine_ok.astype(float)
+    w["tmax_ok"] = np.isfinite(w["TMP_max"].values).astype(float)
+
+    cont = {}
+    for c in HEAT_THRESHOLDS:
+        tag = str(int(c))
+        cont["HT" + tag] = ("ht" + tag, "sum")
+        cont["HDD" + tag] = ("hdd" + tag, "sum")
+        cont["HDD" + tag + "_tmax"] = ("hdd" + tag + "_tmax", "sum")
+
     agg = w.groupby(["city_id", "year"], as_index=False).agg(
+        n_sine=("sine_ok", "sum"),
+        n_tmax=("tmax_ok", "sum"),
+        **cont,
         n_days=("doy", "size"),
         T_rip=("TMP_mea", "mean"),
         Tmax_rip=("TMP_max", "mean"),
@@ -240,6 +308,22 @@ def window_bins(w, prefix):
     out = out.rename(columns={c: prefix + c for c in out.columns
                               if c not in ("city_id", "year")})
     return out
+
+
+def window_day_bins(w, prefix):
+    """窓内の日数ビン（`1[TMP_max in bin)` の合計）。
+
+    `window_bins`（滞在時間）と違い **TMP_max だけで決まる**ので、
+    TMP_min が無い日も落とさない。これは意図的である —— `HD35` も TMP_max
+    だけで作られているので、同じ日集合で数えて初めて
+    `HD35 = sum_{b>=35} mb_b` が厳密に成立する。
+    """
+    mb = day_count_bins(w["TMP_max"].values, DAY_BIN_EDGES)
+    mb.index = w.index
+    mb[["city_id", "year"]] = w[["city_id", "year"]]
+    out = mb.groupby(["city_id", "year"], as_index=False).sum()
+    return out.rename(columns={c: prefix + c for c in out.columns
+                               if c not in ("city_id", "year")})
 
 
 def fixed_month_heat(df):
