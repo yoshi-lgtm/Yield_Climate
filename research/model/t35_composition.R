@@ -86,6 +86,9 @@ FR <- pk(c("results/city_forest.csv",    "Yield_Climate/results/city_forest.csv"
 stopifnot(!is.na(PANEL), !is.na(CD), !is.na(FR))
 OUT <- file.path(dirname(PANEL), "output")
 dir.create(OUT, showWarnings = FALSE)
+# **古い t35_*.csv を先に消す。** 出力ディレクトリは実行をまたいで残るので、
+# 存在だけを見る §9 の照合は**消し忘れた古いファイルで緑のまま通ってしまう**。
+invisible(file.remove(list.files(OUT, "^t35_.*\\.csv$", full.names = TRUE)))
 
 con <- file(file.path(OUT, "t35_log.txt"), open = "wt", encoding = "UTF-8")
 sink(con, split = TRUE)
@@ -197,7 +200,8 @@ cat(sprintf("  (34_35 と >=35 の和 = 0) と (HD34 = 0) が一致   : %s（零
             id2, 100 * mean(s$obs_HD34 == 0)))
 stopifnot(id1, id2)
 cat("  → **HD35 = sum_{b>=35} m_b（T34b 検算1）なので、これは定理であって偶然ではない。**\n")
-cat("  → **>=35 を独立の部分として残す限り、零率は 37.1% から下がらない** ——\n")
+cat(sprintf("  → **>=35 を独立の部分として残す限り、零率は %.1f%% から下がらない** ——\n",
+            100 * mean(agg(PARTS[[PMAIN]])[, ">=35"] == 0)))
 cat("    涼しい側をいくら粗くしても（3分割にしても）変わらない。下げるには >=35 を\n")
 cat("    下の部分に併合するしかなく、それは**本稿の主題である35℃の解像度を捨てる**。\n")
 cat("  → **方針文書 §3.5「ここで止まる」の、日数軸での正確な形である。**\n")
@@ -300,14 +304,29 @@ stopifnot(max(abs(P$b - coef(MF)[P$rhs])) < 1e-10, max(abs(P$se - se(MF)[P$rhs])
 
 # clr 係数関数（**ilr 基底の取り方に依らない不変量**）
 clrb <- function(Q, tag) as.numeric(Q$basis %*% Q$b[sprintf("Z%s_%d", tag, seq_len(Q$p))])
+# clr は b の固定線形変換なので se も V から出る（clr 同士は和がゼロで完全共線だが、
+# 各成分の周辺 se は定義できる。**水準の解釈に使うのではなく、下の「何倍動く」が
+# 有意な推定値の比なのかを判定するために出す。**）
+clrse <- function(Q, tag) {
+  idx <- sprintf("Z%s_%d", tag, seq_len(Q$p))
+  sqrt(pmax(0, diag(Q$basis %*% Q$V[idx, idx] %*% t(Q$basis))))
+}
 PN <- names(PARTS[[PMAIN]])
 cl4 <- data.table(部分 = PN)
-for (ti in seq_along(TAGS)) cl4[[TNAM[ti]]] <- clrb(P, TAGS[ti])
+for (ti in seq_along(TAGS)) {
+  cl4[[TNAM[ti]]] <- clrb(P, TAGS[ti])
+  cl4[[paste0("se_", TNAM[ti])]] <- clrse(P, TAGS[ti])
+  cl4[[paste0("t_", TNAM[ti])]] <- clrb(P, TAGS[ti]) / clrse(P, TAGS[ti])
+}
 set(cl4, j = "平均シェア", value = colMeans(P$W))
 cat("\nclr 係数関数（**基底に依らない**。シェアの対数比1単位あたり）\n")
 print(cl4[, .(部分, 平均シェア = sprintf("%.2f%%", 100 * 平均シェア),
-              主効果 = round(主効果, 6), 整備率 = round(整備率, 6),
+              主効果 = round(主効果, 6), t主 = round(t_主効果, 2),
+              整備率 = round(整備率, 6), t整 = round(t_整備率, 2),
               海岸 = round(海岸, 6), 森林 = round(森林, 6))], row.names = FALSE)
+cat(sprintf("  **有意な成分は 主効果 %d/%d・整備率 %d/%d（|t| > 1.96）。**\n",
+            sum(abs(cl4$t_主効果) > 1.96), nrow(cl4),
+            sum(abs(cl4$t_整備率) > 1.96), nrow(cl4)))
 cat("  **clr は和がゼロになる**（検算: 主効果 ", sprintf("%.2e", sum(cl4$主効果)),
     "、整備率 ", sprintf("%.2e", sum(cl4$整備率)), "）\n", sep = "")
 stopifnot(max(abs(c(sum(cl4$主効果), sum(cl4$整備率)))) < 1e-12)
@@ -340,7 +359,8 @@ cat("\n", strrep("=", 78), "\n5. 本体: delta の感度\n", strrep("=", 78), "\
 dl <- rbindlist(lapply(DELTAS, function(dd) {
   Q <- fitz(Mm, dd, Vm)
   rbindlist(lapply(seq_along(TAGS), function(ti) data.table(
-    delta = dd, ブロック = TNAM[ti], 部分 = PN, clr = clrb(Q, TAGS[ti]))))
+    delta = dd, ブロック = TNAM[ti], 部分 = PN, clr = clrb(Q, TAGS[ti]),
+    se = clrse(Q, TAGS[ti]), t = clrb(Q, TAGS[ti]) / clrse(Q, TAGS[ti]))))
 }))
 wd <- dcast(dl, ブロック + 部分 ~ delta, value.var = "clr")
 setnames(wd, as.character(DELTAS), sprintf("d%.2f", DELTAS))
@@ -353,12 +373,42 @@ nf <- sum(wd$符号反転); nf2 <- sum(wd[ブロック %in% c("主効果", "整�
 cat(sprintf("\n**%d / %d の係数で符号が反転する**（主効果と整備率に限れば %d / %d）。\n",
             nf, nrow(wd), nf2, nrow(wd[ブロック %in% c("主効果", "整備率")])))
 r35 <- wd[部分 == ">=35" & ブロック == "主効果"]
+v35 <- unlist(r35[, sprintf("d%.2f", DELTAS), with = FALSE])
+# **符号が一つでも反転すると max/min は意味を失う**（T34b 所見3 と同じ罠）。
+stopifnot(all(v35 > 0) || all(v35 < 0))
 cat(sprintf("`>=35` の主効果は %s → %s → %s と **%.1f 倍**動く。\n",
-            sprintf("%+.5f", r35[[sprintf("d%.2f", DELTAS[1])]]),
-            sprintf("%+.5f", r35[[sprintf("d%.2f", DELTAS[2])]]),
-            sprintf("%+.5f", r35[[sprintf("d%.2f", DELTAS[3])]]),
-            max(abs(unlist(r35[, sprintf("d%.2f", DELTAS), with = FALSE]))) /
-            min(abs(unlist(r35[, sprintf("d%.2f", DELTAS), with = FALSE])))))
+            sprintf("%+.5f", v35[1]), sprintf("%+.5f", v35[2]), sprintf("%+.5f", v35[3]),
+            max(abs(v35)) / min(abs(v35))))
+t35 <- dl[部分 == ">=35" & ブロック == "主効果"][order(delta)]
+cat(sprintf("  $t$ = %s。\n", paste(sprintf("%.2f", t35$t), collapse = " / ")))
+cat("  **倍率そのものは主張の根拠にしない** —— 比の分母（delta = 0.10）は $t$ ")
+cat(sprintf("%.2f でゼロと区別できないので、7.0 という数字は不安定である（T34b 所見3 と同じ）。\n",
+            t35$t[1]))
+cat("  **根拠にするのはこちら：delta は『効果が検出されるかどうか』を変える。**\n")
+cat(sprintf("    delta = %.2f では $t$ %.2f で**有意でない**が、%.2f では %.2f、%.2f では %.2f で\n",
+            DELTAS[1], t35$t[1], DELTAS[2], t35$t[2], DELTAS[3], t35$t[3]))
+cat("    **有意である**。零置換という、観測されない量についての仮定ひとつで、\n")
+cat("    **`>=35` の効果が『ある』か『無い』かが入れ替わる。**\n")
+
+# **符号反転がどのブロックで起きているかは、有意性と併せて読む必要がある。**
+sg <- dl[, .(有意 = sum(abs(t) > 1.96), 本数 = .N), by = .(delta, ブロック)]
+cat("\n各 delta での有意な clr 成分の数（|t| > 1.96）\n")
+print(dcast(sg[ブロック %in% c("主効果", "整備率")], ブロック ~ delta,
+            value.var = "有意")[, c("ブロック", as.character(DELTAS)), with = FALSE],
+      row.names = FALSE)
+flip <- wd[符号反転 == TRUE]
+cat(sprintf("  **符号が反転する %d 本はすべて %s ブロックである。**\n",
+            nrow(flip), paste(unique(flip$ブロック), collapse = "・")))
+mitsig <- sg[ブロック == "整備率", sum(有意)]
+cat(sprintf("  そして整備率ブロックの clr 成分は **3つの delta を通じて有意なものが %d 本**しかない。\n",
+            mitsig))
+if (mitsig == 0) {
+  cat("  → **だから「符号が反転する」を見出しにしてはいけない** —— 反転しているのは\n")
+  cat("    ゼロと区別できない推定値であり、**反転そのものは誤差の範囲の出来事である。**\n")
+  cat("    見出しにできるのは**主効果の有意性が delta で入れ替わること**の方である。\n")
+} else {
+  cat("  → 有意な成分があるので、反転の読み方は t35_delta.csv で個別に確かめること。\n")
+}
 cat("\n> **閾値ダイヤル（35/34/33 で delta-hat が 4.36倍。T34b §0.5）を消すつもりが、\n")
 cat(">   零置換の delta という別のダイヤルに取り替わっただけである。**\n")
 cat("  しかも delta のダイヤルの方が性質が悪い —— 閾値は少なくとも**物理的な意味**が\n")
@@ -445,7 +495,10 @@ avec <- function(dz, ok) {
 #   (ii) Delta z が出発点の分布 w で違う ………… 組成版で新しく出る経路（非線形性）
 # (ii) だけを取り出すには、修飾子の平均を参照集合の値に固定して Delta z だけを
 # Q で動かす。**この差が有意なら、Q 依存は非線形性から来ていると言える。**
+# **注意：これは共分散項 Cov_Q(Delta z, 修飾子) も一緒に落とす。** 点推定の比較には
+# 使えるが、**se を素の版と比べてはいけない**（推定量そのものが違う）。
 avecFix <- function(dz, ok, okref) {
+  stopifnot(sum(ok) == nrow(dz))   # dz は dzmat で ok に絞り済み（契約の明示）
   a <- setNames(numeric(P$k), P$rhs)
   for (ti in seq_along(TAGS)) {
     mbar <- mean(MULT[[ti]][okref])
@@ -467,10 +520,16 @@ gapQ <- function(z, q1, q2, rows, fix = FALSE) {
   aa <- if (fix) avecFix(r1$dz, r1$ok, r1$ok) - avecFix(r2$dz, r2$ok, r1$ok)
         else      avec(r1$dz, r1$ok) - avec(r2$dz, r2$ok)
   g <- sum(aa * P$b); v <- as.numeric(t(aa) %*% P$V %*% aa)
+  # **df は2通り報告する。** V は全 G = 209 クラスタで組むので fixest の慣例は G-1
+  # （S3 §6.2 所見1。T34b も 208 を使った）。しかし**この対比が載っているのは第2群の
+  # クラスタだけ**（Q_2010 なら 83）なので、漸近が効いているクラスタ数はずっと少ない。
+  # **結論が df の慣例に依らないことを示すため、両方出す。**
+  G2 <- uniqueN(cl[r2$ok]); tv <- g / sqrt(v)
   data.table(向き = z$lab, 対 = sprintf("%s - %s", q1, q2),
-             n1 = sum(r1$ok), n2 = sum(r2$ok), G2 = uniqueN(cl[r2$ok]),
-             差 = g, se = sqrt(v), t = g / sqrt(v),
-             p = 2 * pt(-abs(g / sqrt(v)), G - 1))
+             n1 = sum(r1$ok), n2 = sum(r2$ok), G2 = G2,
+             差 = g, se = sqrt(v), t = tv,
+             p = 2 * pt(-abs(tv), G - 1),          # df = G-1 = 208（fixest の慣例）
+             p保守 = 2 * pt(-abs(tv), G2 - 1))     # df = 第2群のクラスタ数 - 1
 }
 feasall <- Reduce(`&`, lapply(DIRS[!inpart], function(z) {
   dp <- dpart(z$d); apply(Xb + rep(dp, each = N), 1, min) > 0 }))
@@ -497,8 +556,8 @@ cat("\n7.2 **Q 依存は本物か、それとも実行可能集合が入れ替�
 qd <- dcast(rbind(TH, THc), 向き + 集合 ~ Q, value.var = "theta")
 qd[, `Q幅` := do.call(pmax, .SD) - do.call(pmin, .SD), .SDcols = names(QS)]
 fr <- dcast(rbind(TH, THc), 向き + 集合 ~ Q, value.var = "実行率")
-qd[, 実行率の幅 := do.call(pmax, .SD) - do.call(pmin, .SD),
-   .SDcols = names(QS)][, 実行率の幅 := NULL]
+# （初版はここで qd の theta 列から「実行率の幅」を作って直後に消していた。
+#   値は実行率ではなく theta の幅で、名前と中身が食い違う罠だったので削除した。）
 qd <- merge(qd, fr[, .(向き, 集合, 実行率幅 = do.call(pmax, .SD) - do.call(pmin, .SD)),
                    .SDcols = names(QS)], by = c("向き", "集合"))
 print(qd[, .(向き, 集合, Q_hist = pct(Q_hist), Q_2010 = pct(Q_2010),
@@ -530,10 +589,18 @@ cat("\n検算8 **Q の差は有意か**（幅が se より小さければ『Q �
 gq <- rbindlist(lapply(DIRS[!inpart], function(z) rbindlist(list(
   gapQ(z, "Q_hist", "Q_2010", feasall), gapQ(z, "Q_hist", "Q_top5", feasall)))))
 print(gq[, .(向き, 対, n1, n2, `第2群の市町村数` = G2, 差 = pct(差), se = pct(se),
-             t = round(t, 2), p = sprintf("%.4f", p))], row.names = FALSE)
-nsig <- sum(gq$p < 0.05)
+             t = round(t, 2), `p(df=208)` = sprintf("%.4f", p),
+             `p(df=G2-1)` = sprintf("%.4f", p保守))], row.names = FALSE)
+cat("  **df を2通り出した。** V は全 209 クラスタで組むので fixest の慣例は G-1 = 208\n")
+cat("  （S3 §6.2 所見1。T34b も 208）。しかし**この対比が載っているのは第2群のクラスタ\n")
+cat("  だけ**なので、保守的に第2群のクラスタ数-1 でも出した。**結論は変わらない。**\n")
+cat("  なお $Q_{2010}$・$Q_\\text{top5}$ は $Q_\\text{hist}$ の**部分集合**なので、\n")
+cat("  2つの平均は独立ではない（差の se は同じ V から正しく出る）。\n")
+nsig <- sum(gq$p < 0.05); nsig2 <- sum(gq$p保守 < 0.05)
 cat(sprintf("\n  **%d / %d の対で p < 0.05**（最小 p = %.2e、%s %s）。\n",
             nsig, nrow(gq), min(gq$p), gq[which.min(p)]$向き, gq[which.min(p)]$対))
+cat(sprintf("  **保守的な df（第2群のクラスタ数-1）でも %d / %d で p < 0.05**（最小 %.2e）。\n",
+            nsig2, nrow(gq), min(gq$p保守)))
 stopifnot(nsig > 0)   # 落ちたら narrative を書き直すこと
 cat("  → **theta_Q の Q 依存は推定誤差では説明できない。** T34a・T34b では\n")
 cat("    theta は Q をほとんど区別せず、違いは修飾子の平均だけだった。\n")
@@ -554,19 +621,23 @@ gf <- rbindlist(lapply(DIRS[!inpart], function(z) rbindlist(list(
   gapQ(z, "Q_hist", "Q_2010", feasall, fix = TRUE),
   gapQ(z, "Q_hist", "Q_top5", feasall, fix = TRUE)))))
 gb <- merge(gq[, .(向き, 対, 素の差 = 差, 素のp = p)],
-            gf[, .(向き, 対, 固定の差 = 差, 固定se = se, 固定t = t, 固定p = p)],
+            gf[, .(向き, 対, 固定の差 = 差, 固定se = se, 固定t = t, 固定p = p,
+                   固定p保守 = p保守)],
             by = c("向き", "対"))
 print(gb[, .(向き, 対, 素の差 = pct(素の差), 素のp = sprintf("%.4f", 素のp),
              固定の差 = pct(固定の差), 固定se = pct(固定se), 固定t = round(固定t, 2),
              固定p = sprintf("%.4f", 固定p))], row.names = FALSE)
-nf2 <- sum(gb$固定p < 0.05)
+nf2 <- sum(gb$固定p < 0.05); nf2c <- sum(gb$固定p保守 < 0.05)
 cat(sprintf("\n  **固定版でも %d / %d の対で p < 0.05**（最小 %.2e）。\n",
             nf2, nrow(gb), min(gb$固定p)))
+cat(sprintf("  **保守的な df でも %d / %d で p < 0.05**（最小 %.2e）。\n",
+            nf2c, nrow(gb), min(gb$固定p保守)))
 if (nf2 > 0) {
   cat("  → **修飾子の平均を揃えても差は残る。Q 依存は非線形性から来ている。**\n")
   cat("    これが T35 の肯定的な結果の、T35 だけで閉じた根拠である —— T34b との\n")
   cat("    倍率比較（§7.2）は**行集合が違う**（T34b は各 Q の全行、T35 は共通集合の\n")
-  cat("    22.4%）ので**参考値にとどまる**。本文の根拠はこちらを使う。\n")
+  cat(sprintf("    %.1f%%）ので**参考値にとどまる**。本文の根拠はこちらを使う。\n",
+              100 * mean(feasall)))
 } else {
   cat("  → **修飾子の平均を揃えると差が消える。** つまり Q 依存は非線形性ではなく\n")
   cat("    修飾子の平均の差から来ており、**T34a・T34b と同じ経路である。**\n")
@@ -600,7 +671,8 @@ cat("\n> **方針文書 §5.1 の『シナリオが単体上の摂動になり Q
 cat(">   **摂動シナリオでは成り立たない。** clr が摂動について厳密に加法的なので、\n")
 cat(">   theta はふたたび固定ウェイトの線形汎関数になり、T34b と同じ縮退に戻る。**\n")
 cat("  Q が効くのは**加法シナリオ（「+3日」のような物理的な動かし方）の方だけ**で、\n")
-cat("  そちらは**単体から出る行を落とさざるを得ない**（実行率 34〜100%）。\n")
+cat(sprintf("  そちらは**単体から出る行を落とさざるを得ない**（実行率 %.1f〜%.1f%%）。\n",
+            100 * min(TH$実行率), 100 * max(TH$実行率)))
 cat("  → **「Q が内生的に入る」と「シナリオが単体上の摂動になる」は両立しない。**\n")
 sv(rbind(TH, THc), "theta"); sv(qd, "qdep")
 sv(cbind(シナリオ = "Aitchison摂動", thA), "perturb"); sv(cmp, "vs34b")
@@ -629,7 +701,9 @@ print(tr[, .(分割, 部分数, 零を含む行 = sprintf("%.1f%%", 100 * 零を
              `>=35主効果の幅` = round(`>=35主効果の幅`, 6),
              `>=35緩和の幅` = round(`>=35緩和の幅`, 6),
              主効果符号反転, 緩和符号反転)], row.names = FALSE)
-cat("\n  **`>=35` の零率はどの分割でも 37.1% で動かない**（検算2b の定理）。\n")
+stopifnot(length(unique(round(tr$`>=35零率`, 12))) == 1)   # 定理：分割に依らない
+cat(sprintf("\n  **`>=35` の零率はどの分割でも %.1f%% で動かない**（検算2b の定理）。\n",
+            100 * tr$`>=35零率`[1]))
 cat("  涼しい側を粗くしても delta の感度は消えない。\n")
 sv(tr, "tradeoff")
 sv(cl1, "parts")
