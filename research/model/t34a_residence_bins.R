@@ -23,14 +23,16 @@
 #   方針文書 §5.3 は「『+3日』は分布モデルでは定義できない（どのビンが質量を
 #   手放すか言わないと動かせない）」と見込んでいた。**実際はもっと強い。**
 #
-#   `obs_n_days` は相異値5個で、**市町村FE＋年FE に完全に吸収される**
-#   （FE 除去後の sd が厳密に 0。検算2）。sum_b n_b = n_days なので、
+#   `obs_n_days` は相異値5個で、しかも**市町村内で一定**なので**市町村FE 単独で
+#   吸収される**（FE 除去後の sd が厳密に 0。検算2）。sum_b n_b = n_days なので、
 #   **FE 除去後のビン15本は和がゼロ** —— 階数は 14/15 である。
 #   交差ブロックも同じで、sum_b (n_b c_i) = n_days c_i は
 #   「市町村の関数 ＋ consol30 × 年」なので **FE と水準飽和 lv に張られる**
 #   （検算2 で残差 1e-12 を確認）。**4ブロックそれぞれが1階数ずつ落ちる。**
 #
-#   → **このモデルは構造的に「組み替え（reallocation）」のモデルである。**
+#   → **この設定では「組み替え（reallocation）」しか識別されない。**（「構造的」とは
+#     書かない —— 窓長が市町村ごとに固定長だからであって、年で変わる窓なら総量方向も
+#     識別される。2026年12月13日の `/code-review` 所見6。）
 #     「総日数を増やす」向き（全1ベクトル）は**設計の零空間に入る**ので、
 #     θ は参照ビンの取り方だけで決まる ＝ **データは何も言っていない**。
 #     識別されるのは**質量保存の向き（sum_b d_b = 0）だけ**である（検算4）。
@@ -72,7 +74,10 @@ dir.create(OUT, showWarnings = FALSE)
 
 con <- file(file.path(OUT, "t34a_log.txt"), open = "wt", encoding = "UTF-8")
 sink(con, split = TRUE)
-on.exit({ try(sink(), silent = TRUE); try(close(con), silent = TRUE) }, add = TRUE)
+# トップレベルの on.exit は発火しない（2026年12月13日の `/code-review` 所見9）。
+# stopifnot が落ちたときこそログが要るので、error ハンドラで閉じる。
+fin <- function() { try(sink(), silent = TRUE); try(close(con), silent = TRUE) }
+options(error = function() { fin(); quit(status = 1L, save = "no") })
 
 # --------------------------- 事前に固定する ---------------------------------
 CTRL  <- c("GSR_78", "APCP_78")
@@ -143,10 +148,17 @@ cat("\n", strrep("=", 78), "\n2. 検算2 設計の階数（本体の根拠）\n"
     strrep("=", 78), "\n", sep = "")
 fe <- s[, .(city_id, year)]
 nd <- as.matrix(demean(s[, .(obs_n_days)], fe, tol = 1e-10, iter = 10000))
-cat(sprintf("n_days: 相異値 %d 個、FE 除去後の sd = %.3e\n",
-            uniqueN(s$obs_n_days), sd(nd)))
-stopifnot(sd(nd) < 1e-9)
-cat("  → **n_days は市町村FE＋年FE に完全に吸収される。**\n")
+ndc <- s[, .(k = uniqueN(obs_n_days)), by = city_id]
+cat(sprintf("n_days: 相異値 %d 個（%s）、FE 除去後の sd = %.3e\n",
+            uniqueN(s$obs_n_days),
+            paste(sort(unique(s$obs_n_days)), collapse = "/"), sd(nd)))
+cat(sprintf("  市町村内で値が2個以上ある市町村: %d / %d\n", sum(ndc$k > 1), nrow(ndc)))
+stopifnot(sd(nd) < 1e-9, all(ndc$k == 1L))
+cat("  → **n_days は市町村内で一定なので、市町村FE 単独で吸収される。**\n")
+cat("    **年FE は何も寄与していない。**（2026年12月13日の `/code-review` 所見6）\n")
+cat("  → したがって総量方向が識別されないのは**滞在時間ビンのモデルの構造的性質では\n")
+cat("    なく、窓の作り方（市町村ごとに固定長）の性質である。** 窓長が年で変われば\n")
+cat("    総量方向は識別される。「構造的に組み替えのモデル」とは書かない。\n")
 
 rk <- rbindlist(lapply(seq_along(TAGS), function(ti) {
   cols <- paste0("N", TAGS[ti], "_", BLAB)
@@ -269,20 +281,36 @@ mk <- function(to, from, lab, note) {
 }
 cool <- setdiff(BLAB, HOT)
 w_hist <- QB[, "Q_hist"]
+# 生の断面差は(a)総量成分を含み(b)**標本構成と交絡する**（2010年は 196/209 市町村
+# しか居ない）。(a) は零空間なので射影して落とす。(b) は市町村内差で取り直して比べる。
+# 2026年12月13日の `/code-review` 所見4・5。
 dw_raw <- QB[, "Q_2010"] - QB[, "Q_hist"]
-# **Q_2010 と Q_hist では平均 n_days が違う**ので、生の差は質量保存でない。
-# 総量成分（全1ベクトル方向）は零空間なので、**射影して落とす**。
-dw <- dw_raw - sum(dw_raw) / length(dw_raw)
-dw6 <- dw * (DELTA / sum(dw[HOT]))
-cat(sprintf("\n標本内の温暖化の向き: 生の合計 %+.5f 日（= 平均 n_days の差 %+.5f）\n",
-            sum(dw_raw), mean(s$obs_n_days[QS$Q_2010]) - mean(s$obs_n_days[QS$Q_hist])))
-stopifnot(abs(sum(dw_raw) -
-              (mean(s$obs_n_days[QS$Q_2010]) - mean(s$obs_n_days[QS$Q_hist]))) < 1e-9)
-cat("  → **事前登録済みの向きですら総量成分を含む**（2010年は登熟期間が少し長い）。\n")
-cat("    その成分は零空間なので**射影して落とす**。規格化後の残差は 3日 のうち\n")
-cat(sprintf("    %.4f 日 ＝ %.2f%% にすぎないが、原理的に識別されないので落とす。\n",
-            abs(sum(dw_raw)) * (DELTA / sum(dw[HOT])),
-            100 * abs(sum(dw_raw)) * (DELTA / sum(dw[HOT])) / DELTA))
+nd10 <- mean(s$obs_n_days[QS$Q_2010]) - mean(s$obs_n_days[QS$Q_hist])
+cat(sprintf("\n標本内の温暖化の向き（生の断面差）: 合計 %+.5f 日 = 平均 n_days の差 %+.5f\n",
+            sum(dw_raw), nd10))
+stopifnot(abs(sum(dw_raw) - nd10) < 1e-9)
+cat("  **n_days は市町村内で一定なので、この差は『2010年の登熟期間が長い』ではなく\n")
+cat("  まるごと標本構成である**（2010年に居るのは 196/209 市町村。所見4）。\n")
+# (b) 市町村内で取り直した温暖化の向き: 各市町村の2010年 − その市町村自身の平均
+c10 <- unique(s$city_id[QS$Q_2010])
+sw  <- s[city_id %in% c10]
+mb  <- sw[, lapply(.SD, mean), by = city_id, .SDcols = BINS]
+m10 <- sw[gkey == "2010", c("city_id", BINS), with = FALSE]
+setnames(mb, BINS, paste0("mu_", BLAB))
+jj <- merge(m10, mb, by = "city_id", all.x = TRUE)
+stopifnot(nrow(jj) == nrow(m10), !anyNA(jj))
+dw_win <- setNames(
+  colMeans(as.matrix(jj[, ..BINS]) - as.matrix(jj[, paste0("mu_", BLAB), with = FALSE])),
+  BLAB)
+cat(sprintf("  市町村内で取り直すと      : 合計 %+.5f 日（構成が落ちる）\n", sum(dw_win)))
+cat(sprintf("  生の断面差との相関        : %.4f\n", cor(dw_raw, dw_win)))
+mk6 <- function(v) { v2 <- v - sum(v) / length(v); v2 * (DELTA / sum(v2[HOT])) }
+dw6  <- mk6(dw_raw)          # D6  : 生の断面差 → 射影 → 規格化
+dw6w <- mk6(dw_win)          # D6w : 市町村内差 → 射影 → 規格化
+cat(sprintf("  射影で落とした総量成分は 3日 のうち %.4f 日 ＝ %.2f%%\n",
+            abs(sum(dw_raw)) * (DELTA / sum((dw_raw - sum(dw_raw) / length(dw_raw))[HOT])),
+            100 * abs(sum(dw_raw)) * (DELTA / sum((dw_raw - sum(dw_raw) / length(dw_raw))[HOT])) / DELTA))
+cat("  **小さいが原理的に識別されないので落とす。**\n")
 DIRS <- list(
   mk("34_36", setNames(1, "22_24"),  "D1 最頻ビンから",   "22_24（最頻）が3日手放す"),
   mk("34_36", setNames(1, "32_34"),  "D2 隣のビンから",   "32_34（隣）が3日手放す"),
@@ -290,15 +318,21 @@ DIRS <- list(
   mk("34_36", w_hist[cool],          "D4 全体から按分",   "34未満すべてが Q_hist の比で手放す"),
   mk("38plus", setNames(1, "22_24"), "D5 極端な側へ",     "行き先を 38plus にする"),
   list(lab = "D6 標本内の温暖化", d = dw6,
-       note = "Q_2010 − Q_hist を規格化し、**質量保存に射影**（事前登録済み）"),
+       note = "Q_2010 − Q_hist（生の断面差）を射影・規格化。**標本構成と交絡**"),
+  list(lab = "D6w 市町村内の温暖化", d = dw6w,
+       note = "各市町村の2010年 − 自身の平均。**構成を落とした版**（所見5）"),
   list(lab = "D0 総量を増やす", d = { v <- setNames(numeric(length(BLAB)), BLAB)
        v["34_36"] <- DELTA; v }, note = "3日を足すだけ（**零空間 ＝ 識別されない**）")
 )
 # 支持の診断は2本要る。手放す側と受け取る側で別の壊れ方をするため。
 #   実行率: 手放す側に、求められた質量のうちどれだけが実際にあるか（0〜1）。
 #           全か無かにすると D6 の 0.0099 日という微小成分が制約になるので連続量。
-#   外挿度: 受け取る側へ入れる質量 ÷ そのビンの平均滞在時間。
-#           支持の外へどれだけ出るか。D5 の壊れ方はこちらにしか出ない。
+#   外挿度: 受け取る側の**各ビンごと**に（入れる質量 ÷ そのビンの平均滞在時間）を
+#           取り、その**最大**。支持の外へどれだけ出るか。D5 の壊れ方はこちらにしか
+#           出ない。**集計（合計÷合計）にすると薄められる** —— D6 のように厚いビン
+#           （24_26 の 8.4 日など）にも少し配ると分母が膨らみ、34_36 への 2.49 日
+#           （平均 1.01 日 ＝ 2.5倍）が 0.3 倍に見えてしまう。
+#           2026年12月13日の `/code-review` 所見3。
 feas <- function(dv, qi) {
   neg <- dv[dv < -1e-12]
   if (!length(neg)) return(NA_real_)
@@ -309,7 +343,7 @@ feas <- function(dv, qi) {
 extrap <- function(dv, qi) {
   pos <- dv[dv > 1e-12]
   if (!length(pos)) return(NA_real_)
-  sum(pos) / sum(colMeans(s[qi, paste0("obs_bin_", names(pos)), with = FALSE]))
+  max(pos / colMeans(s[qi, paste0("obs_bin_", names(pos)), with = FALSE]))
 }
 dtab <- rbindlist(lapply(DIRS, function(z) as.data.table(c(
   list(向き = z$lab, 合計 = sum(z$d), 高温側 = sum(z$d[HOT]),
@@ -318,7 +352,7 @@ dtab <- rbindlist(lapply(DIRS, function(z) as.data.table(c(
   as.list(round(z$d, 4))))))
 cat("\n向きベクトル d_b（日）。「合計」が 0 なら質量保存\n")
 print(dtab[, .(向き, 合計 = round(合計, 6), 高温側 = round(高温側, 3), 保存,
-               実行率 = sprintf("%.1f%%", 100 * 実行率),
+               実行率 = fifelse(is.na(実行率), "—", sprintf("%.1f%%", 100 * 実行率)),
                外挿度 = sprintf("%.1f倍", 外挿度),
                `16_18` = `16_18`, `22_24` = `22_24`, `32_34` = `32_34`,
                `34_36` = `34_36`, `38plus` = `38plus`)], row.names = FALSE)
@@ -361,9 +395,11 @@ FEAS <- dtab[保存 == TRUE & 外挿度 < 10]$向き
 cat(sprintf("\n外挿度 < 10 倍の保存の向き: %s\n", paste(FEAS, collapse = "、")))
 cat("  **D5 だけが落ちる** —— 行き先の 38plus は平均 0.008 日・95.3% がゼロで、\n")
 cat("  3 日入れるのは平均の 365 倍。実際 se は他の11倍（±5.1%）で、点推定は読めない。\n")
-cat("  実行率は参考列。D2（69.4%）・D3（43.4%）は手放す側に 3 日が無い\n")
-cat("  （32_34 は平均 2.63 日、16_18 は 1.84 日）ので、θ 自体も外挿を含む。\n")
-cat("  **D6 は外挿度 0.3 倍 ＝ 唯一、支持の内側に収まる向きである。**\n")
+cat("  実行率は参考列。D2・D3 は手放す側に 3 日が無い（32_34 は平均 2.63 日、\n")
+cat("  16_18 は 1.84 日）ので、θ 自体も外挿を含む。\n")
+cat("  **D1〜D4 と D6 の外挿度は 2.9〜3.0 倍でほぼ並ぶ** —— 集計版では D6 が 0.3 倍と\n")
+cat("  出ていたが、それは厚いビンにも少し配ったことで分母が膨らんだ人工物だった\n")
+cat("  （所見3）。**「D6 だけが支持の内側」とは書かない。**\n")
 cat("\n質量保存の向きの中での幅\n")
 for (qn in names(QS)) {
   g <- TH[Q == qn & 保存 == TRUE]; gf <- g[向き %in% FEAS]
@@ -385,30 +421,36 @@ cat(sprintf("  温暖化の向き（D6）は %s（t %.2f）で、差 %s は p = 
             pct(d16), 2 * pnorm(-abs(d16 / s16))))
 cat("  **「高温日が +3日」型のシナリオは、実際の温暖化パターンより害を大きく見せる。**\n")
 
-# --- 機構: θ をビン別に分解する（主効果のみ。残差が修飾項の寄与）-----------
-cat("\n機構: θ のビン別分解（主効果のみ。％表示。Q_hist）\n")
-dcm <- rbindlist(lapply(c("D1 最頻ビンから", "D6 標本内の温暖化"), function(L) {
-  z <- Filter(function(w) w$lab == L, DIRS)[[1]]
-  bb <- setNames(numeric(length(BLAB)), BLAB)
-  bb[KB] <- cf[paste0("N_", KB)]            # 参照ビンの係数は 0（正規化）
-  data.table(向き = L, bin = BLAB, d = z$d, 係数 = bb, 寄与 = z$d * bb)
-}))
-dcm[, bin := factor(bin, levels = BLAB)]
-pw <- merge(dcm[向き %like% "^D1", .(bin, 係数, D1_d = d, D1_寄与 = 寄与)],
-            dcm[向き %like% "^D6", .(bin, D6_d = d, D6_寄与 = 寄与)], by = "bin")
-print(pw[abs(D1_d) > 1e-6 | abs(D6_d) > 1e-6][order(bin), .(
-  bin, 係数 = pct(係数, 4), D1_d = round(D1_d, 4), D1_寄与 = pct(D1_寄与),
-  D6_d = round(D6_d, 4), D6_寄与 = pct(D6_寄与))], row.names = FALSE)
+# --- 機構 -------------------------------------------------------------------
+# **ビン別の寄与 d_b * beta_b は参照に依存するので機構として読めない。**
+# 不変なのは (i) 和 sum_b d_b beta_b と (ii) **対の差 beta_j - beta_i** だけである。
+# 参照を below_12 に替えると D1 の −1.693% は丸ごと 34_36 の流入から 22_24 の流出へ
+# 移る（+0.138% と −1.831%）。2026年12月13日の `/code-review` 所見2。
+cat("\n機構: **不変な量だけで言う**（対の差。1日あたり％。参照に依らない）\n")
+prs <- list(c("34_36", "22_24"), c("32_34", "22_24"), c("32_34", "34_36"),
+            c("36_38", "34_36"), c("30_32", "22_24"))
+bb <- setNames(numeric(length(BLAB)), BLAB); bb[KB] <- cf[paste0("N_", KB)]
+pr <- rbindlist(lapply(prs, function(z) data.table(
+  移送 = sprintf("%s → %s", z[2], z[1]), 率 = bb[z[1]] - bb[z[2]])))
+print(pr[, .(移送, `1日あたり` = pct(率, 4))], row.names = FALSE)
+cat("  D1 は 22_24 → 34_36 の**単一移送**なので、主効果の寄与はこの表だけで尽きる:\n")
+cat(sprintf("    3 日 × %s = %s（検算: 主効果計と一致）\n",
+            pct(bb["34_36"] - bb["22_24"], 4), pct(3 * (bb["34_36"] - bb["22_24"]))))
+cat(sprintf("  **1日を 34_36 ではなく 32_34 に落とすと %s 得する。**\n",
+            pct(bb["32_34"] - bb["34_36"], 4)))
+cat("  D6 は高温側 3 日のうち 34_36 に 2.49 日しか置かず、32_34 に 3.04 日を置く。\n")
+cat("  **行き先の構成が違うことが D1 との差の源である。**\n")
+# 参照に依存する分解は、参照を明記したうえで**帳簿として**だけ出す
+dcm <- rbindlist(lapply(DIRS, function(z) data.table(
+  参照 = REF, 向き = z$lab, bin = BLAB, d = z$d, 係数 = bb, 寄与 = z$d * bb)))
 mo <- dcm[, .(主効果計 = sum(寄与)), by = 向き]
-mo[, θ := TH[Q == "Q_hist"][match(mo$向き, 向き)]$theta]
-mo[, 修飾項の寄与 := θ - 主効果計]
-print(mo[, .(向き, 主効果計 = pct(主効果計), θ = pct(θ),
+mo[, theta := TH[Q == "Q_hist"][match(mo$向き, 向き)]$theta]
+mo[, 修飾項の寄与 := theta - 主効果計]
+cat("\n主効果計と修飾項の寄与（**和は参照に不変**。Q_hist）\n")
+print(mo[, .(向き, 主効果計 = pct(主効果計), theta = pct(theta),
              修飾項の寄与 = pct(修飾項の寄与))], row.names = FALSE)
-cat("  **D1 は 34_36 への流入 1本（寄与 −1.69%）でほぼ尽きる。**\n")
-cat("  **D6 は 32_34 への流入 +1.19% が 34_36 への流入 −1.41% をほぼ打ち消す。**\n")
-cat("  D1 には 32_34 成分が無い。これが差 −1.51% の主因である。\n")
-cat("  また D6 は 18_20・20_22 から質量を抜く（寄与 −0.37%・−0.32%）—— 参照からの\n")
-cat("  係数が正のビンを削るので、ここは害の側に効く。\n")
+cat("  t34a_decomp.csv のビン別「寄与」列は**参照 ", REF, " の下での帳簿**であって、\n", sep = "")
+cat("  機構ではない（参照を替えると別の配分になる）。参照は CSV の列に入れてある。\n")
 sv(dcm, "decomp")
 
 cat("\n向きの差（Q_hist。質量保存どうし。同じ VCV なので (a1-a2)'V(a1-a2)）\n")
@@ -430,7 +472,11 @@ cat(sprintf("\n**%d 組中 %d 組で p < 0.05**\n", nrow(dif), sum(dif$p < 0.05)
 cat("\n", strrep("=", 78), "\n6. 検算4 参照ビンの取り方（", REF, " 対 ", REF2, "）\n",
     strrep("=", 78), "\n", sep = "")
 P2 <- fit(REF2)
-inv <- rbindlist(lapply(DIRS, function(z) {
+# 射影**前**の D6 も入れる（所見7。§0.5 の 5.5e-05 を再現可能にする）
+dw6u <- dw_raw * (DELTA / sum(dw_raw[HOT]))
+INVD <- c(DIRS, list(list(lab = "D6 射影前（参考）", d = dw6u,
+                          note = "質量保存でない。識別されないことの実演")))
+inv <- rbindlist(lapply(INVD, function(z) {
   a1 <- avec(z$d, QS$Q_hist, P$rhs,  REF)
   a2 <- avec(z$d, QS$Q_hist, P2$rhs, REF2)
   data.table(向き = z$lab, 保存 = abs(sum(z$d)) < 1e-9,
@@ -440,7 +486,7 @@ inv[, 差 := 参照2 - 参照1]
 print(inv[, .(向き, 保存, 参照1 = pct(参照1), 参照2 = pct(参照2),
               差 = sprintf("%+.3e", 差))], row.names = FALSE)
 stopifnot(max(abs(inv[保存 == TRUE]$差)) < 1e-10,
-          abs(inv[保存 == FALSE]$差[1]) > 1e-6)
+          all(abs(inv[保存 == FALSE]$差) > 1e-8))
 cat("\n  → **質量保存の向きは参照に依らない**（sum_b d_b = 0 なので正規化が落ちる）。\n")
 cat("    **D0 だけ動く** ＝ 「総日数を3日増やす」は正規化の選択そのものであり、\n")
 cat("    **データからは何も出ていない**。\n")
@@ -468,16 +514,37 @@ if (!file.exists(t23f)) {
   wdir <- max(gf$theta) - min(gf$theta)
   cat(sprintf("\n関数形の幅（T23 の4形）    : %s 〜 %s → **%s**\n",
               pct(min(t23$theta)), pct(max(t23$theta)), pct(w23)))
-  cat(sprintf("向きの幅（外挿度<10 の5本）: %s 〜 %s → **%s**\n",
+  cat(sprintf("向きの幅（外挿度<10）      : %s 〜 %s → **%s**\n",
               pct(min(gf$theta)), pct(max(gf$theta)), pct(wdir)))
-  cat(sprintf("\n**向きの幅は関数形の幅の %.1f 倍。**\n", wdir / w23))
-  cat("  → **「どの関数形で測るか」より「どの向きに動かすか」の方が答えを動かす。**\n")
-  cat("    前者は T21〜T23 が数えてきた自由度で、後者は**これまで数えられていない**。\n")
+  cat(sprintf("\n額面どおりに並べると %.1f 倍。**しかしこれは誇張である。**\n", wdir / w23))
+  # **摂動が違う。** T23 の Delta=3 は HD35（日数）を +3日、T34a は 34℃以上の滞在を
+  # +3日。基準値が 3.087 日 対 1.197 日 なので、相対的な摂動は T34a の方が大きい。
+  # theta は向きのスケールに**厳密に線形**なので、換算は近似ではない。
+  # 2026年12月13日の `/code-review` 所見1。
+  bh <- mean(s$h); bhot <- mean(rowSums(s[, ..HOTC]))
+  rr <- (DELTA / bhot) / (DELTA / bh)
+  cat(sprintf("  T23 の摂動 : HD35 を +%d 日（平均 %.3f 日 → 基準比 %+.1f%%）\n",
+              DELTA, bh, 100 * DELTA / bh))
+  cat(sprintf("  T34a の摂動: 34℃以上の滞在を +%d 日（平均 %.3f 日 → 基準比 %+.1f%%）\n",
+              DELTA, bhot, 100 * DELTA / bhot))
+  cat(sprintf("  **相対的な摂動は T34a の方が %.2f 倍大きい。**\n", rr))
+  cat(sprintf("  θ は向きのスケールに厳密に線形なので、そろえると幅は %s → **%s**、\n",
+              pct(wdir), pct(wdir / rr)))
+  cat(sprintf("  比は **%.1f 倍** になる。\n", (wdir / rr) / w23))
+  cat("  → **どちらの読み方でも「向き > 関数形」は保つが、倍率は 7.5 と 2.9 で違う。\n")
+  cat("    両方を書く。「同じ土俵」とは書かない。**\n")
+  cat("    （額面の 7.5 倍は「報告されてきた『+3日』を額面どおり読んだとき」の比で、\n")
+  cat("     2.9 倍は「気候変化の大きさをそろえたとき」の比である。）\n")
   bin23 <- t23[spec %like% "用量ビン"]$theta
-  cat(sprintf("\nなお T23 の (3a) 用量ビン %s と T34a の D6（標本内の温暖化）%s は近い。\n",
-              pct(bin23), pct(g[向き == "D6 標本内の温暖化"]$theta)))
-  cat(sprintf("  どちらも分布に寄った形で、素朴な線形プール（%s）より害を小さく出す。\n",
-              pct(t23[spec %like% "線形プール"]$theta)))
+  pool23 <- t23[spec %like% "線形プール"]$theta
+  stopifnot(length(bin23) == 1L, length(pool23) == 1L)   # 所見10: ラベル変更で黙らない
+  d6t <- g[向き == "D6 標本内の温暖化"]$theta
+  cat(sprintf("\nT23 の (3a) 用量ビン %s と T34a の D6 %s は額面では近いが、\n",
+              pct(bin23), pct(d6t)))
+  cat(sprintf("  スケールをそろえると D6 は %s なので、**「近い」とは書かない**（所見1）。\n",
+              pct(d6t / rr)))
+  cat(sprintf("  言えるのは**どちらも素朴な線形プール（%s）より害を小さく出す**ことだけ。\n",
+              pct(pool23)))
   sv(cmp, "compare")
 }
 
@@ -497,3 +564,4 @@ if (!length(miss) && !length(extra)) cat("一覧と実際の出力が一致\n") 
   if (length(miss))  cat(sprintf("**不一致: 出ていない: %s**\n", paste(miss, collapse = ", ")))
   if (length(extra)) cat(sprintf("**不一致: 一覧に無い: %s**\n", paste(extra, collapse = ", ")))
 }
+fin()
