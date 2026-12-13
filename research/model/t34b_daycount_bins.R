@@ -4,8 +4,9 @@
 # 実行はリポジトリルート(Yield_Climate/)から:
 #   "C:/Program Files/R/R-4.4.3/bin/Rscript.exe" research/model/t34b_daycount_bins.R
 #
-# 出力 : research/model/output/t34b_{bins,rank,coef,ladder,direction,theta,
-#        mitigation,restrict,invariance,compare}.csv と t34b_log.txt
+# 出力 : research/model/output/t34b_{bins,rank,coef,ladder,transfer,direction,
+#        theta,mitigation,restrict,trim,loo,invariance,compare}.csv と t34b_log.txt
+#        （13本。実際の出力との突合は §12）
 #
 # -----------------------------------------------------------------------------
 # T34a との違いはただ1つ：**切れ目に 35 がある**
@@ -40,8 +41,10 @@
 #   **ただし2つのブロックで頑健性が分かれる（検算9）。** 35℃未満には
 #   `14_16`（ゼロ率 93.5%・平均 0.22日）のような疎なビンが混ざっている。
 #
-#     - **主効果（収量の応答）の棄却は頑健** —— ゼロ率 50% 以下の10本で p 4e-06、
-#       20% 以下の7本でも p 8e-06。
+#     - **主効果（収量の応答）の棄却は頑健** —— 35未満をゼロ率 50% 以下の
+#       **8本**に絞っても p 4.0e-06（制約 10本）、**5本**（20% 以下）でも p 8.5e-06
+#       （制約 7本）。**「本」はビンの数、「制約」はそれに 35以上の等値制約2本を
+#       足した数である。
 #     - **整備率（緩和）の棄却は頑健でない** —— 同じ trim で p 2.0e-11 → 0.013
 #       → 0.113。**`14_16` 1本を落とすだけで 0.0042 に動く**（その係数は t −5.58
 #       だが非ゼロの回帰子は全体の 6.5% にしかない）。
@@ -344,7 +347,13 @@ sp <- rbindlist(lapply(names(LADD), function(nm) {
 BINS_A <- c("obs_bin_below_12", sprintf("obs_bin_%d_%d", seq(12, 36, 2), seq(14, 38, 2)),
             "obs_bin_38plus")
 if (all(BINS_A %in% names(d))) {
-  sa <- d[complete.cases(d[, c(BINS_A, "obs_HD35"), with = FALSE])]
+  # **本標本と同じ行でなければ対比にならない**（2026年12月14日の `/code-review`
+  # 所見5。初版は `d` 側で独立に complete.cases を取っていた —— たまたま同じ
+  # 4,584行だったが、欠測条件が変われば黙って別標本の比較になる）。
+  sa <- merge(s[, .(city_id, year)],
+              d[, c("city_id", "year", BINS_A, "obs_HD35"), with = FALSE],
+              by = c("city_id", "year"))
+  stopifnot(nrow(sa) == N, !anyNA(sa))
   ra <- qr.resid(qr(as.matrix(sa[, ..BINS_A])), sa$obs_HD35)
   sp <- rbind(sp, data.table(指標 = "HD35（T34a の滞在時間ビン）", 残差の最大 = max(abs(ra))))
 }
@@ -367,10 +376,19 @@ lad <- rbindlist(lapply(names(LADD), function(nm) {
 }))
 print(lad[, .(指標, 平均日数 = round(平均日数, 3), delta = round(delta, 7),
               se = round(se, 7), t = round(t, 2))], row.names = FALSE)
+# 倍率は**3つとも有意でない推定値の比**である（t 1.73 / 1.62 / 0.86）。§8 で
+# 「差 ÷ M_sat」を載せないのと同じ理由が当てはまるので、そう書いておく。
+# 符号が割れたら比は意味を失うので止める（2026年12月14日の `/code-review` 所見3）。
+stopifnot(all(lad$delta > 0))
 cat(sprintf("\n**delta-hat は %s で %.2f 倍動く**（%.7f → %.7f）。\n",
             paste(lad$指標, collapse = "/"), max(lad$delta) / min(lad$delta),
             lad[指標 == "HD33"]$delta, lad[指標 == "HD35"]$delta))
 cat("  これが「答えを変えるダイヤル」である（outline §8.3・§7.3）。既報は「4.4倍」。\n")
+cat(sprintf("  **ただしこの倍率は3つとも有意でない推定値の比である**（t %.2f / %.2f / %.2f）。\n",
+            lad$t[1], lad$t[2], lad$t[3]))
+cat("  §8 で「差 ÷ M_sat」を載せないのと同じ理由がここにも当てはまる ——
+")
+cat("  **「ダイヤルがある」とは言えるが「4.36倍だ」とは言えない。**\n")
 # 検算8: 端から端まで —— HD35 のプール delta-hat が既報値と一致するか
 REP <- 0.00158047567     # S3 §0.6 の「端から端まで：本番 R3 のプール delta-hat」
 cat(sprintf("\n検算8 HD35 のプール delta-hat: %.11f（既報 %.11f、差 %.2e）\n",
@@ -568,27 +586,73 @@ cat("差の se は**2モデルの影響関数を積み上げた同時クラス�
 cat("  （HD35 は飽和設計の span に厳密に入る（検算4）ので、両方を1本の式に入れる\n")
 cat("   ことはできない。別々に当てはめて影響関数を積むのが唯一の道である。）\n")
 Q35 <- LIN$HD35
-IFJ <- cbind(P$IF, Q35$IF)                      # G × (k_sat + k_lin)
-VJ  <- crossprod(IFJ)
-off <- P$k
-# 検算6: 同時 VCV の対角ブロックが各モデル単独の VCV と一致すること（相対で見る）
-e1 <- max(abs(VJ[seq_len(P$k), seq_len(P$k)] - P$V)) / max(abs(P$V))
-e2 <- max(abs(VJ[off + seq_len(Q35$k), off + seq_len(Q35$k)] - Q35$V)) / max(abs(Q35$V))
-cat(sprintf("\n検算6 同時VCV の対角ブロック 対 単独 VCV（相対）: 飽和 %.2e、HD35 %.2e\n", e1, e2))
-stopifnot(e1 < 1e-12, e2 < 1e-12)
+# --- 差は実は**飽和モデルの係数だけの線形汎関数**である（検算6）-------------
+#
+#   HD35 の設計 X_B は飽和設計 X_A の span に厳密に入る（検算4）ので X_B = X_A S。
+#   すると X_B'y = S'X_A'y = S'(X_A'X_A) b_A なので
+#
+#       b_B = (X_B'X_B)^{-1} X_B'X_A * b_A  =:  T b_A        （厳密な恒等式）
+#
+#   ＝ **b_B は y に b_A を通してしか依存しない。** したがって
+#
+#       gap = a'b_A - g'b_B = (a - T'g)' b_A
+#
+#   で、**同時 VCV は要らない**（V_A だけで分散が出る）。
+#   2026年12月14日の `/code-review medium` 所見4 —— 初版は同時 VCV の非対角
+#   ブロックを独立に検証しておらず、「対角ブロックが一致する」という**構成上
+#   必ず通る検算**しか置いていなかった。ここでは代数の恒等式で裏を取る。
+MMB <- as.matrix(demean(s[, unique(c("log_yield", Q35$rhs)), with = FALSE],
+                        fe, tol = 1e-10, iter = 10000))
+MMA <- as.matrix(demean(s[, unique(c("log_yield", P$rhs)), with = FALSE],
+                        fe, tol = 1e-10, iter = 10000))
+XB <- MMB[, Q35$rhs, drop = FALSE]; XA <- MMA[, P$rhs, drop = FALSE]
+Tm <- solve(crossprod(XB), crossprod(XB, XA))        # k_B × k_A
+cat(sprintf("\n検算6 b_B = T b_A（入れ子の恒等式）: 最大差 %.2e（係数の最大 %.2e に対して）\n",
+            max(abs(as.numeric(Tm %*% P$b) - Q35$b)), max(abs(Q35$b))))
+stopifnot(max(abs(as.numeric(Tm %*% P$b) - Q35$b)) < 1e-10)
+# 同時 VCV（影響関数を積む版）。**上の恒等式があるので検証可能になった。**
+IFJ <- cbind(P$IF, Q35$IF); VJ <- crossprod(IFJ); off <- P$k
+cB <- (N - 1) / (N - Q35$k - K_FE) * G / (G - 1)
+cA <- (N - 1) / (N - P$k - K_FE) * G / (G - 1)
+X1 <- VJ[seq_len(P$k), off + seq_len(Q35$k)] / sqrt(cA * cB)   # 補正を外した非対角
+X2 <- (P$V / cA) %*% t(Tm)                                     # 恒等式どおりに作った値
+eo <- max(abs(X1 - X2)) / max(abs(X2))
+cat(sprintf("  同時VCV の**非対角**ブロック 対 V_A^0 T'（相対）: %.2e\n", eo))
+cat(sprintf("  V_B 対 T V_A^0 T'（相対）: %.2e\n",
+            max(abs(Q35$V / cB - Tm %*% (P$V / cA) %*% t(Tm))) / max(abs(Q35$V / cB))))
+cat("  → **一致しない。そしてそれは誤りではない。** b_B = T b_A は係数については\n")
+cat("    厳密だが、**サンドイッチの中身は模型Bが自分の残差 e_B を使う**ので\n")
+cat("    e_B = e_A + (P_A - P_B)y の分だけずれる（どちらも妥当な推定量だが\n")
+cat("    有限標本では別物）。\n")
+cat("  → **だから本番は入れ子の経路にする** —— b_B が b_A の厳密な関数である以上、\n")
+cat("    gap = (a - T'g)'b_A の分散は V_A だけで書けて、模型Bの残差を持ち込む\n")
+cat("    理由が無い。**同時 VCV 版は参考列として併記する。**\n")
+cat(sprintf("    小標本補正も1つで済む（c_飽和 = %.5f。同時版は c_HD35 = %.5f との\n", cA, cB))
+cat("    幾何平均という標準の無い選択が要った）。\n")
 i35 <- off + match("DHD35", Q35$rhs)
+g35 <- setNames(numeric(Q35$k), Q35$rhs)
 mit <- rbindlist(lapply(DIRS, function(z) {
   if (abs(sum(z$d)) > 1e-9) return(NULL)                    # 保存の向きだけ
   a <- avec(z$d, QS$Q_hist, P$rhs, REF, tags = "c")         # delta ブロックだけ
   a <- a / mean(s$consol30[QS$Q_hist])                      # 整備率1単位あたりに直す
-  w <- numeric(ncol(IFJ)); w[seq_len(P$k)] <- a
-  w[i35] <- -dHD(z$d, "HD35")
-  gap <- sum(a * cf) - Q35$b["DHD35"] * dHD(z$d, "HD35")
-  v <- as.numeric(t(w) %*% VJ %*% w)
+  g <- g35; g["DHD35"] <- dHD(z$d, "HD35")
+  aa <- a - as.numeric(t(Tm) %*% g)                         # 入れ子の合成ベクトル
+  gap <- sum(aa * cf)
+  v  <- as.numeric(t(aa) %*% P$V %*% aa)                    # 本番（V_A だけ）
+  w <- numeric(ncol(IFJ)); w[seq_len(P$k)] <- a; w[i35] <- -g["DHD35"]
+  v2 <- as.numeric(t(w) %*% VJ %*% w)                       # 同時 VCV 版
   data.table(向き = z$lab, dHD35 = dHD(z$d, "HD35"),
              M_sat = sum(a * cf), M_35 = unname(Q35$b["DHD35"] * dHD(z$d, "HD35")),
-             差 = gap, se = sqrt(v), t = gap / sqrt(v), p = 2 * pnorm(-abs(gap / sqrt(v))))
+             差 = gap, se = sqrt(v), se_同時 = sqrt(v2),
+             t = gap / sqrt(v), p = 2 * pnorm(-abs(gap / sqrt(v))))
 }))
+cat(sprintf("\n  検算6b 差の点推定が2通りで一致: 最大差 %.2e\n",
+            max(abs(mit$差 - (mit$M_sat - mit$M_35)))))
+stopifnot(max(abs(mit$差 - (mit$M_sat - mit$M_35))) < 1e-12)
+cat(sprintf("  **se は2通りで最大 %.1f%% 違う**（小標本補正の取り方の差は 0.4%% しか\n",
+            100 * max(abs(mit$se_同時 / mit$se - 1))))
+cat("  無いので、残りは**模型B が自分の残差 e_B を使うことの差である**）。\n")
+cat("  **どちらの経路でも有意にはならないので、結論は取り方に依らない。**\n")
 print(mit[, .(向き, dHD35 = round(dHD35, 2), M_sat = pct(M_sat), M_35 = pct(M_35),
               差 = pct(差), se = pct(se), t = round(t, 2), p = signif(p, 3))],
       row.names = FALSE)
@@ -607,7 +671,10 @@ if (nrow(z34)) {
                 z34$向き[i], pct(z34$M_sat[i]), z34$t[i], z34$p[i]))
   cat("  **ただし飽和モデルの側も有意ではない。** 言えるのは「報告式は構造上ゼロしか\n")
   cat("  返せない」という**設計の性質**であって、「本当は効果がある」ではない。\n")
-  cat("  収量側（theta。§7）では D4 が +0.168%（t 1.74）、D1 が −0.376%（t −3.57）で\n")
+  tq <- function(l) TH[Q == "Q_hist" & 向き == l]
+  cat(sprintf("  収量側（theta。§7）では D4 が %s（t %.2f）、D1 が %s（t %.2f）で\n",
+              pct(tq("D4 33の線を越える")$theta), tq("D4 33の線を越える")$t,
+              pct(tq("D1 最頻ビンから")$theta), tq("D1 最頻ビンから")$t))
   cat("  符号が逆になる —— **そこは精度がある。**\n")
 }
 sv(mit, "mitigation")
@@ -678,24 +745,32 @@ loo <- rbindlist(lapply(LO, function(b) {
 cat("\n  整備率ブロックの leave-one-out（1本だけ落として測り直す）\n")
 print(loo[, .(落としたビン, ゼロ率 = sprintf("%.1f%%", 100 * ゼロ率),
               F = round(F, 3), p = signif(p, 4))], row.names = FALSE)
+B1 <- loo$落としたビン[1]
 cat(sprintf("  → **`%s` 1本（ゼロ率 %.1f%%、平均 %.3f 日）を落とすだけで p が %.1e → %.4f に動く。**\n",
-            loo$落としたビン[1], 100 * loo$ゼロ率[1],
-            mean(s[[paste0("obs_mb_", loo$落としたビン[1])]]),
+            B1, 100 * loo$ゼロ率[1], mean(s[[paste0("obs_mb_", B1)]]),
             res[ブロック == "整備率"]$p, loo$p[1]))
-cat("  その係数は t −5.58 だが、**4,584行のうち 6.5% にしか非ゼロの回帰子が無い**。\n")
+cat(sprintf("  （次に大きいのは `%s` の %.1e）\n", loo$落としたビン[2], loo$p[2]))
+cat(sprintf("  その係数は t %+.2f だが、**%s行のうち %.1f%% にしか非ゼロの回帰子が無い**。\n",
+            ct[bin == B1]$整_t, format(N, big.mark = ","), 100 * (1 - zr[B1])))
 cat("  → **緩和（整備率）の重み関数については「棄却される」と書けない。**\n")
 cat("    書けるのは**収量の応答（主効果）について**だけである。\n")
 sv(trim, "trim"); sv(loo, "loo")
 
 cat("\n**主効果ブロックでは棄却され、棄却の在りかも分かれている:**\n")
-cat("  「35以上の3ビンは互いに等しい」は p 0.285 で**棄却されない**。\n")
-cat("  「35未満は参照と同じ」は p 7.1e-08 で**強く棄却され、疎なビンを落としても残る**\n")
-cat("  （検算9。ゼロ率 20% 以下の5本だけでも p 8e-06）。\n")
+q1 <- function(b, pt) res2[ブロック == b & 部分 == pt]$p
+cat(sprintf("  「35以上の3ビンは互いに等しい」は p %.3f で**棄却されない**。\n",
+            q1("主効果", "35以上は互いに等しい")))
+cat(sprintf("  「35未満は参照と同じ」は p %.1e で**強く棄却され、疎なビンを落としても残る**\n",
+            q1("主効果", "35未満は参照と同じ")))
+cat(sprintf("  （検算9。ゼロ率 20%% 以下の5本だけでも p %.1e）。\n",
+            trim[ビン集合 %like% "20%" & ブロック == "主効果"]$p))
 cat("  → **収量の応答について、HD35 の誤りは 35〜36・36〜38・38以上 をひとまとめに\n")
 cat("    したことではない。35℃未満の日に重みゼロを与えたことである。**\n")
-cat("\n**整備率ブロックは額面では棄却されるが（p 2.0e-11）、それは1本の疎なビンが\n")
+cat(sprintf("\n**整備率ブロックは額面では棄却されるが（p %.1e）、それは1本の疎なビンが\n",
+            res[ブロック == "整備率"]$p))
 cat("  担いでいる**（検算9）。**緩和の重み関数については棄却を主張しない。**\n")
-cat("  （海岸ブロックだけ「35以上は等しい」も p 0.0083 で棄却される。海岸の修飾は\n")
+cat(sprintf("  （海岸ブロックだけ「35以上は等しい」も p %.4f で棄却される。海岸の修飾は\n",
+            q1("海岸", "35以上は互いに等しい")))
 cat("   高温側の中でも一様でない。）\n")
 cat("  **棄却は「どの重み関数が正しいか」を言わない。** 言えるのは 1[b>=35] では\n")
 cat("  ないことまでで、代わりに何を使うべきかは本稿の射程の外である。\n")
