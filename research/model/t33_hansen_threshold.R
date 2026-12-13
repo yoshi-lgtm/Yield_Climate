@@ -61,7 +61,13 @@ sink(con, split = TRUE)
 on.exit({ try(sink(), silent = TRUE); try(close(con), silent = TRUE) }, add = TRUE)
 sv <- function(x, nm) fwrite(x, file.path(OUT_DIR, paste0(nm, ".csv")), bom = TRUE)
 
-set.seed(20261212L)           # ブートストラップの再現性
+BASE_SEED <- 20261212L
+# **種はスペックごとにラベルから決める。** 単一のグローバル種だと、スペックを
+# 1本挿入しただけで下流すべての乱数列がずれ、**公表済みの p が黙って変わる**
+# （実際 V6-V8 を足したとき V5 が 0.1089 -> 0.1010 と動いた）。ラベルのハッシュを
+# 種にすれば、**挿入順に依らず各スペックの p が再現する**。
+spec_seed <- function(lab) BASE_SEED + sum(utf8ToInt(lab)) %% 100000L
+set.seed(BASE_SEED)
 # 原典の応用は 300 回だが、**300 では p が 5% をまたぐかどうかを判定できない**。
 # p = 0.03 は 9/300 で MC 標準誤差 ≒ 0.0098（95% 区間 0.016-0.056）なので、
 # 「ワイルドでは 5% を切る」が乱数の揺れと区別できない（レビュー所見2）。
@@ -100,6 +106,15 @@ s[, n_city := .N, by = city_id]
 setorder(s, city_id, year)   # ブロック・ブートストラップが時点の対応を要求する
 
 cat("==================== 標本 ====================\n")
+# **検算9: HD35 と HDD35 のゼロが一致するか。**
+# 「q = 0 の行は h = 0 なので h1 の回帰子にゼロが入る」という足場は、
+# h != q の交差閾値版（V3）でも成り立つ必要がある（レビュー所見4）。
+n_hd_only  <- d[obs_HD35 > 0 & obs_HDD35 == 0, .N]
+n_hdd_only <- d[obs_HD35 == 0 & obs_HDD35 > 0, .N]
+cat(sprintf("検算9 ゼロの同値: HD35>0 かつ HDD35=0 は %d 行、逆は %d 行（%d 行中）\n",
+            n_hd_only, n_hdd_only, nrow(d)))
+stopifnot(n_hd_only == 0L, n_hdd_only == 0L)
+
 cat(sprintf("分析標本: %d 行 / %d 市町村 / %d 年\n",
             nrow(s), uniqueN(s$city_id), NY))
 
@@ -264,6 +279,17 @@ run_spec <- function(dat, hv, switch_cf, lab, trim_pos = TRIM_POS,
               , nrow(z), uniqueN(z$city_id), min(grid), max(grid), length(grid)))
   cat(sprintf("。q の正値は %.6f 〜 %.6f（%d 個）\n",
               min(pos), max(pos), length(pos)))
+  # **「尽くしている」かどうかは「トリム後の候補」と比べて判断する。**
+  # トリム前の相異値と比べると、日数版（トリム後12個）と度日版（トリム前2343個）で
+  # 分母の取り方が食い違う（レビュー所見10）。
+  cat(sprintf("  候補: トリム後 %d 個 / 正の相異値 %d 個 → 格子 %d 点は候補の %.1f%%",
+              length(cand), length(pos), length(grid), 100 * length(grid) / length(cand)))
+  cat(if (length(grid) >= length(cand)) "（**窓内の候補を尽くしている**）\n" else
+      sprintf("（**部分標本。候補のうち %d 個は探索していない**）\n",
+              length(cand) - length(grid)))
+  if (max(cand) < max(pos))
+    cat(sprintf("  **注意: トリミングにより %g 超の候補 %d 個は最初から探索範囲外**\n",
+                max(cand), sum(pos > max(cand))))
   cat(sprintf("閾値変数 q = %s、曝露 h = %s → %s（gamma_hat の単位: %s）\n",
               qv, hv, if (identical(qv, hv)) "**自己閾値**" else "**交差閾値**",
               if (identical(qv, hv)) "h と同じ" else sprintf("%s", qv)))
@@ -391,6 +417,7 @@ run_spec <- function(dat, hv, switch_cf, lab, trim_pos = TRIM_POS,
   # --- ブートストラップ（Davies 問題。chi^2 は使えない）---
   pboot <- NA_real_; Fb <- numeric(0)
   if (boot) {
+    set.seed(spec_seed(lab))   # **挿入順に依らない種**（上の spec_seed 参照）
     ids <- unique(z$city_id)
     n_id <- length(ids)
     idx <- split(seq_len(nrow(z)), z$city_id)
@@ -488,6 +515,17 @@ R$V7 <- run_spec(bal, "obs_HDD35", FALSE,
                  "V7 均衡核・曝露=HDD35・**格子12点（V6 と同じ探索空間の広さ）**",
                  n_grid = 12L)
 
+# **V6a/V6b: 日数版の trim を動かしたときの p。**
+# gamma_hat が trim に依らないのは窓が入れ子だから（[1,16]⊃[1,12]⊃[1,10] が
+# すべて下端 1 と最小点 5日 を含むので F は構成上一致する）。**p は別物で、
+# 候補の数が 16/12/10 と変わる分だけ Davies の罰が変わる。** そこを測る。
+R$V6a <- run_spec(bal, "obs_HD35", FALSE,
+                  "V6a 日数・自己閾値・trim=0.05（候補16個）",
+                  trim_pos = 0.05, qv = "obs_HD35")
+R$V6b <- run_spec(bal, "obs_HD35", FALSE,
+                  "V6b 日数・自己閾値・trim=0.15（候補10個）",
+                  trim_pos = 0.15, qv = "obs_HD35")
+
 # **V8: V1（度日）を格子400点で走らせる。**
 # V1 の 100点は 2,343 個の相異値からの**部分標本**にすぎない。原典の手続きは
 # 相異値すべてを探索するので、格子を粗くすると Davies の罰を**過小評価**する。
@@ -555,8 +593,14 @@ print(SEN[, .(one_sided, trim_pos, n_grid, gamma_hat = round(gamma_hat, 4),
 sv(SEN, "t33_sensitivity")
 # 両側 対 片側を独立した表に出す（結論に効くのでここだけ切り出す）
 sv(SEN[n_grid == 100L, .(one_sided, trim_pos, gamma_hat, pct_lo, F)], "t33_trim")
-cat(sprintf("\ngamma_hat の範囲 %.4f 〜 %.4f、F の範囲 %.3f 〜 %.3f\n",
-            min(SEN$gamma_hat), max(SEN$gamma_hat), min(SEN$F), max(SEN$F)))
+# **曝露ごとに分けて出す。** 一緒くたにすると 0.65（度日）と 5.0（日数）が
+# 同じ範囲に並び、**単位の違う量を混ぜた無意味な行**になる（レビュー所見1）。
+cat("\n")
+for (hvv in unique(SEN$hv)) {
+  g <- SEN[hv == hvv]
+  cat(sprintf("[%s] gamma_hat %.4f 〜 %.4f、F %.3f 〜 %.3f（%d セル）\n",
+              hvv, min(g$gamma_hat), max(g$gamma_hat), min(g$F), max(g$F), nrow(g)))
+}
 
 cat("\n==================== 出力 ====================\n")
 OUTS <- c("t33_balance", "t33_test", "t33_grid", "t33_slopes", "t33_diff",
