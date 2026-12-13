@@ -440,6 +440,20 @@ avec <- function(dz, ok) {
     a[sprintf("Z%s_%d", TAGS[ti], j)] <- mean(dz[, j] * MULT[[ti]][ok])
   a
 }
+# **修飾子の平均を固定した版。** theta_Q が Q で動く経路は2つある ——
+#   (i) 修飾子の平均（consol30 等）が Q で違う …… T34a・T34b にもある経路
+#   (ii) Delta z が出発点の分布 w で違う ………… 組成版で新しく出る経路（非線形性）
+# (ii) だけを取り出すには、修飾子の平均を参照集合の値に固定して Delta z だけを
+# Q で動かす。**この差が有意なら、Q 依存は非線形性から来ていると言える。**
+avecFix <- function(dz, ok, okref) {
+  a <- setNames(numeric(P$k), P$rhs)
+  for (ti in seq_along(TAGS)) {
+    mbar <- mean(MULT[[ti]][okref])
+    for (j in seq_len(P$p))
+      a[sprintf("Z%s_%d", TAGS[ti], j)] <- mean(dz[, j]) * mbar
+  }
+  a
+}
 thFrom <- function(dz, ok, denom) {
   a <- avec(dz, ok)
   th <- sum(a * P$b); v <- as.numeric(t(a) %*% P$V %*% a)
@@ -447,10 +461,11 @@ thFrom <- function(dz, ok, denom) {
              実行率 = sum(ok) / denom)
 }
 # theta_{Q} - theta_{Q'} は a の差についての同じ線形汎関数なので、同じ V で検定できる。
-gapQ <- function(z, q1, q2, rows) {
+gapQ <- function(z, q1, q2, rows, fix = FALSE) {
   r1 <- dzmat(z, QS[[q1]] & rows); r2 <- dzmat(z, QS[[q2]] & rows)
   if (is.null(r1) || is.null(r2)) return(NULL)
-  aa <- avec(r1$dz, r1$ok) - avec(r2$dz, r2$ok)
+  aa <- if (fix) avecFix(r1$dz, r1$ok, r1$ok) - avecFix(r2$dz, r2$ok, r1$ok)
+        else      avec(r1$dz, r1$ok) - avec(r2$dz, r2$ok)
   g <- sum(aa * P$b); v <- as.numeric(t(aa) %*% P$V %*% aa)
   data.table(向き = z$lab, 対 = sprintf("%s - %s", q1, q2),
              n1 = sum(r1$ok), n2 = sum(r2$ok), G2 = uniqueN(cl[r2$ok]),
@@ -529,7 +544,35 @@ cat(sprintf("\n  ただし**標本が小さい** —— 共通集合 %d 行の�
             sum(feasall), gq[対 == "Q_hist - Q_2010"][1]$n2,
             gq[対 == "Q_hist - Q_2010"][1]$G2))
 cat("  市町村クラスタあたり1観測なので、クラスタ頑健 se は G での漸近に依っている。\n")
-sv(gq, "qgap")
+
+# --- 7.2c **Q 依存は非線形性から来ているのか、修飾子の平均の差からか**（検算9）--
+cat("\n検算9 **修飾子の平均を Q_hist の値に固定して、Delta z だけを Q で動かす**\n")
+cat("  theta_Q が Q で動く経路は2つある —— (i) 修飾子の平均が Q で違う（T34a・T34b にも\n")
+cat("  ある経路）、(ii) Delta z が出発点の分布で違う（**組成版で新しく出る非線形性**）。\n")
+cat("  (i) を潰して (ii) だけを残した差が下表である。\n")
+gf <- rbindlist(lapply(DIRS[!inpart], function(z) rbindlist(list(
+  gapQ(z, "Q_hist", "Q_2010", feasall, fix = TRUE),
+  gapQ(z, "Q_hist", "Q_top5", feasall, fix = TRUE)))))
+gb <- merge(gq[, .(向き, 対, 素の差 = 差, 素のp = p)],
+            gf[, .(向き, 対, 固定の差 = 差, 固定se = se, 固定t = t, 固定p = p)],
+            by = c("向き", "対"))
+print(gb[, .(向き, 対, 素の差 = pct(素の差), 素のp = sprintf("%.4f", 素のp),
+             固定の差 = pct(固定の差), 固定se = pct(固定se), 固定t = round(固定t, 2),
+             固定p = sprintf("%.4f", 固定p))], row.names = FALSE)
+nf2 <- sum(gb$固定p < 0.05)
+cat(sprintf("\n  **固定版でも %d / %d の対で p < 0.05**（最小 %.2e）。\n",
+            nf2, nrow(gb), min(gb$固定p)))
+if (nf2 > 0) {
+  cat("  → **修飾子の平均を揃えても差は残る。Q 依存は非線形性から来ている。**\n")
+  cat("    これが T35 の肯定的な結果の、T35 だけで閉じた根拠である —— T34b との\n")
+  cat("    倍率比較（§7.2）は**行集合が違う**（T34b は各 Q の全行、T35 は共通集合の\n")
+  cat("    22.4%）ので**参考値にとどまる**。本文の根拠はこちらを使う。\n")
+} else {
+  cat("  → **修飾子の平均を揃えると差が消える。** つまり Q 依存は非線形性ではなく\n")
+  cat("    修飾子の平均の差から来ており、**T34a・T34b と同じ経路である。**\n")
+  cat("    **「組成にすると Q が内生的に入る」とは書けない。**\n")
+}
+sv(gq, "qgap"); sv(gb, "qgapfix")
 
 # --- 7.3 Aitchison 摂動では Q 依存が消える（検算7）--------------------------
 cat("\n7.3 検算7 Aitchison 摂動シナリオ（**つねに単体の中に留まる**）\n")
@@ -597,7 +640,7 @@ sv(data.table(列 = P$ncol, 階数 = P$rank, 参照を落としたか = FALSE), 
 # =============================================================================
 cat("\n", strrep("=", 78), "\n9. 出力\n", strrep("=", 78), "\n", sep = "")
 OUTS <- c("t35_parts", "t35_zero", "t35_rank", "t35_clr", "t35_basis", "t35_delta",
-          "t35_perturb", "t35_vs34b", "t35_qgap",
+          "t35_perturb", "t35_vs34b", "t35_qgap", "t35_qgapfix",
           "t35_identity", "t35_theta", "t35_qdep", "t35_tradeoff")
 have <- sort(sub("\\.csv$", "", grep("^t35_.*\\.csv$", list.files(OUT), value = TRUE)))
 miss <- setdiff(OUTS, have); extra <- setdiff(have, OUTS)
