@@ -97,7 +97,8 @@ PANEL <- pick(c("research/model/kanto_panel_2000_2023.csv",
 CENTR <- pick(c("results/city_centroids.csv", "Yield_Climate/results/city_centroids.csv"))
 CDIST <- pick(c("results/city_coastdist.csv", "Yield_Climate/results/city_coastdist.csv"))
 FRST  <- pick(c("results/city_forest.csv", "Yield_Climate/results/city_forest.csv"))
-T18   <- pick(c("research/model/output/t18_by_year.csv"))
+T18   <- pick(c("research/model/output/t18_by_year.csv",
+                "Yield_Climate/research/model/output/t18_by_year.csv"))
 OUT_DIR <- "research/model/output"
 stopifnot(!is.na(PANEL), !is.na(CENTR), !is.na(CDIST), !is.na(FRST))
 
@@ -115,6 +116,12 @@ PUB_OMEGA_2010 <- 0.272658
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
 con <- file(file.path(OUT_DIR, "t37_log.txt"), open = "wt", encoding = "UTF-8")
 sink(con, split = TRUE)
+# 検算の stopifnot が落ちても sink を必ず戻す（他タスクと同じ処方。t33:61・t34b:131）
+fin <- function() {
+  while (sink.number() > 0) sink()
+  if (isOpen(con)) close(con)
+}
+on.exit(fin(), add = TRUE)
 save <- function(dt, name) fwrite(dt, file.path(OUT_DIR, paste0(name, ".csv")), bom = TRUE)
 
 cat("=============================================================\n")
@@ -325,22 +332,37 @@ proportionality <- function(s, label, binlab) {
   bins <- binlab[-1]
   mh <- s[hb != binlab[1], .(mh = mean(h)), by = hb]
   mv <- mh$mh[match(bins, as.character(mh$hb))]
-  stopifnot(!anyNA(mv), all(mv > 0))
+  # -------------------------------------------------------------------------
+  # **参照ビンの平均 h を引く**（2026年12月14日の `/code-review medium` 所見1）。
+  # 水準シフト式の係数は参照ビンとの差なので、緩和が h について線形なら
+  #   coef_j ≈ delta * (m_j - m_0)
+  # である。したがって1単位あたりの傾きは coef_j / (m_j - m_0) であって
+  # coef_j / m_j ではない。**T22 は参照が厳密に h = 0 日なので m_0 = 0 で
+  # 両者が一致していた**が、HDD26 系の最下位ビンは分位ビンなので m_0 > 0 で
+  # ある（C 8.368・D 6.012）。m_j で割ると線形の下でも
+  #   per_unit_j = delta * (1 - m_0/m_j)
+  # が単調増加するので、**形が無くても単調増加と chi2 の過大が出る**。
+  # m_0 = 0 のセル（A・B）では式が一致するので T22 の 17.35 は再現される。
+  # -------------------------------------------------------------------------
+  m0 <- s[hb == binlab[1], mean(h)]
+  dv <- mv - m0
+  stopifnot(!anyNA(mv), all(dv > 0))
 
   prof <- rbindlist(lapply(c("", ":consol30", ":coast", ":forest"), function(tg) {
     rbindlist(lapply(seq_along(bins), function(j) {
       k <- paste0("hb::", bins[j], tg)
       if (!k %in% names(cf)) return(NULL)
       data.table(spec = label, target = if (tg == "") "h_main" else sub("^:", "", tg),
-                 bin = bins[j], mean_h = mv[j], coef = cf[k], se = sd_[k],
-                 t = cf[k] / sd_[k], per_unit = cf[k] / mv[j])
+                 bin = bins[j], mean_h = mv[j], ref_mean_h = m0, d_mean_h = dv[j],
+                 coef = cf[k], se = sd_[k],
+                 t = cf[k] / sd_[k], per_unit = cf[k] / dv[j])
     }))
   }))
   prop <- rbindlist(lapply(c("consol30", "coast", "forest"), function(tg) {
     ks <- paste0("hb::", bins, ":", tg); ii <- match(ks, names(cf))
     if (anyNA(ii)) return(NULL)
     K <- length(ii); R <- matrix(0, K - 1, length(cf))
-    for (i in 1:(K - 1)) { R[i, ii[i]] <- 1 / mv[i]; R[i, ii[i + 1]] <- -1 / mv[i + 1] }
+    for (i in 1:(K - 1)) { R[i, ii[i]] <- 1 / dv[i]; R[i, ii[i + 1]] <- -1 / dv[i + 1] }
     Rb <- R %*% cf
     sol <- tryCatch(solve(R %*% V %*% t(R)), error = function(e) NULL)
     if (is.null(sol)) return(NULL)
@@ -352,12 +374,12 @@ proportionality <- function(s, label, binlab) {
     #   (i) per_unit が h について単調増加か（＝形が残っているか）
     #   (ii) 端点コントラストの t（＝形が残っているなら精度の問題）
     # の2つである。
-    pu <- cf[ii] / mv
-    r2 <- numeric(length(cf)); r2[ii[K]] <- 1 / mv[K]; r2[ii[1]] <- -1 / mv[1]
+    pu <- cf[ii] / dv
+    r2 <- numeric(length(cf)); r2[ii[K]] <- 1 / dv[K]; r2[ii[1]] <- -1 / dv[1]
     ep <- as.numeric(r2 %*% cf)
     ep_se <- sqrt(as.numeric(t(r2) %*% V %*% r2))
     data.table(spec = label, target = tg, chi2 = st, df = K - 1L,
-               p = pchisq(st, K - 1, lower.tail = FALSE),
+               p = pchisq(st, K - 1, lower.tail = FALSE), ref_mean_h = m0,
                monotone = all(diff(pu) > 0), sign_flip = any(pu < 0) && any(pu > 0),
                endpoint = ep, endpoint_se = ep_se, endpoint_t = ep / ep_se)
   }))
@@ -440,6 +462,12 @@ print(o10[, .(spec, omega_2010 = round(omega_2010, 4),
               share_2010 = round(share_2010, 1))], row.names = FALSE)
 
 cat("\n==================== まとめ：用量ビン軸 ====================\n")
+cat("**この表の chi2・main_pct・n_neg_w を指標族をまたいで読まない**（レビュー所見6）。\n")
+cat("HD35 系は b0 で h = 0 なので D = h*consol30 が恒等的にゼロになり、fixest が\n")
+cat("`hb::b0:D` を落とす（n_lev 4、df 3）。HDD26 系は最下位ビンが分位ビンで h > 0 な\n")
+cat("ので5水準すべて識別される（n_lev 5、df 4）。**落ちた水準の重みはゼロなので恒等式\n")
+cat("は閉じるが、比べているのは別の次元の対象である。** 指標族をまたいで比べてよいのは\n")
+cat("下の比例性検定の方で、そちらは参照ビンを落とすので df はどのセルも 3 である。\n\n")
 HS <- S[by == "hb" & vcov == "cluster_city"]
 print(HS[, .(spec, n_lev, main_pct = round(main_pct, 1), n_neg_w,
              chi2 = round(wald, 2), df = wald_df, p_homo = signif(wald_p, 3))],
@@ -449,10 +477,13 @@ print(PROP[target == "consol30", .(spec, chi2 = round(chi2, 2), df, p = signif(p
       row.names = FALSE)
 
 cat("\n非棄却の読み分け（形が消えたのか精度が落ちたのか。T6 の規律）:\n")
+cat("※ per_unit = coef_b / (平均h_b − 参照ビンの平均h)。**参照ビンの平均h を引く**のが\n")
+cat("  肝で、引かないと m_0 > 0 のセル（C・D）では線形でも単調増加が出る（所見1）。\n")
 cat("※ 1単位の意味が指標で違うので endpoint の**値は比較しない**。見るのは\n")
 cat("  monotone（per_unit が h について単調増加か）と t である。\n")
 print(PROP[target == "consol30",
-           .(spec, monotone, sign_flip, endpoint = signif(endpoint, 3),
+           .(spec, ref_mean_h = round(ref_mean_h, 3), monotone, sign_flip,
+             endpoint = signif(endpoint, 3),
              se = signif(endpoint_se, 3), t = round(endpoint_t, 2))], row.names = FALSE)
 
 # =============================================================================
@@ -498,10 +529,19 @@ stopifnot(all(dc$c20_n_days == 20))
 bad <- dc[c20_T_rip > 26 & c20_HDD26 <= 0, .N]
 cat(sprintf("c20_T_rip > 26 なのに c20_HDD26 <= 0 の行: %d\n", bad))
 stopifnot(bad == 0)
-cat(sprintf("c20_HDD26 の範囲: [%.3f, %.3f]、上界 20*(max TMP_mea - 26) = %.3f\n",
-            min(dc$c20_HDD26), max(dc$c20_HDD26),
-            20 * (max(dc$c20_Tmax_rip) - 26)))
-stopifnot(max(dc$c20_HDD26) <= 20 * (max(dc$c20_Tmax_rip) - 26))
+# ---- Jensen の不等式による**行ごと**の下界（レビュー所見3 で貼り替えた）----
+# max(.,0) は凸なので sum_d max(T_d - 26, 0) >= n * max(mean(T) - 26, 0)。
+# 旧版は「20*(max TMP_mea - 26)」と書きながら c20_Tmax_rip（日最高の窓平均）を
+# 使い、しかも全体最大どうしを比べていたので 76.57 <= 210.65 となり**どんな
+# 破損でも落ちない検算**だった。行ごとの不等式に替える。
+lb <- 20 * pmax(dc$c20_T_rip - 26, 0)
+viol <- sum(dc$c20_HDD26 < lb - 1e-9)
+cat(sprintf("行ごとの下界 20*max(c20_T_rip-26,0) を下回る行: %d / %d（最大の不足 %.3e）\n",
+            viol, nrow(dc), max(lb - dc$c20_HDD26)))
+stopifnot(viol == 0)
+cat(sprintf("c20_HDD26 の範囲: [%.3f, %.3f]、下界が正の行 %d 行で等号からの余裕は中位 %.3f\n",
+            min(dc$c20_HDD26), max(dc$c20_HDD26), sum(lb > 0),
+            median((dc$c20_HDD26 - lb)[lb > 0])))
 cat("→ 窓長は全行ちょうど20日、定義は `06phenology_heat.py:63,238`\n")
 cat("  （RIPEN_DAYS = 20、max(TMP_mea - 26, 0) の窓内総和）＝ MET26 と同一。\n")
 
@@ -512,9 +552,26 @@ sh <- dcast(BINS, hb ~ spec, value.var = "share_pct")
 num <- as.matrix(sh[, -1])
 cat(sprintf("\nビン別シェアの最大乖離（本番セルとの差、%%pt）= %.2f\n",
             max(abs(num - num[, 1]))))
-cat("→ 宣言3 の通り、標本の幾何は揃えてある。比例性 chi2 の差はビンの切り方では\n")
-cat("  説明できない（ただし **何を 1 単位と呼ぶかは指標で違う** ので、per_unit の\n")
-cat("  水準は比較しない。比較するのは棄却の有無である）。\n")
+# ---- 揃っているのは C・D だけである（レビュー所見2）----
+# 旧版は 4.95%pt を印字したうえで「標本の幾何は揃えてある」と無条件に書いていた。
+# 宣言3 では HD35 系が事前宣言 BRK のままなので、**B は構成上も事実としても
+# 揃っていない**。しかも **B は揃えようがない** —— b0 を 37.13% にしたくても
+# c20_HD35 は 42.08% の行がちょうど 0 なので、どの切れ目も同点を割れない。
+lab_A <- CELLS[[1]]$lab; lab_C <- CELLS[[3]]$lab; lab_D <- CELLS[[4]]$lab
+dev_CD <- max(abs(cbind(sh[[lab_C]], sh[[lab_D]]) - sh[[lab_A]]))
+dev_B  <- max(abs(sh[[CELLS[[2]]$lab]] - sh[[lab_A]]))
+cat(sprintf("  うち C・D（分位で揃えた側）の乖離 = %.2e、B（事前宣言 BRK）= %.2f\n",
+            dev_CD, dev_B))
+stopifnot(dev_CD < 1e-9)
+cat(sprintf("  B のゼロ率は %.2f%% で、c20_HD35 がちょうど 0 の行の割合そのもの。\n",
+            100 * mean(dc$c20_HD35 == 0)))
+cat("→ **揃っているのは C・D だけである。** 指標の軸（A 対 C、B 対 D）の比較は\n")
+cat("  幾何が完全一致しているが、**窓の軸（A 対 B）の比例性 chi2 の差 17.35 対 6.65\n")
+cat("  にはビンの幾何の差が混ざっている。** だから窓の軸の結論（形が残るか）は\n")
+cat("  chi2 ではなく **単調性と端点コントラスト**で述べる —— そちらはビン境界では\n")
+cat("  なく per_unit の並びを見るので、シェアのずれに直接は依存しない。\n")
+cat("  なお **何を 1 単位と呼ぶかは指標で違う**ので per_unit や endpoint の水準は\n")
+cat("  比較しない。比較するのは単調性・符号反転・t である。\n")
 
 cat("\n=============================================================\n")
 cat(" 完了。出力: research/model/output/t37_*.csv\n")
