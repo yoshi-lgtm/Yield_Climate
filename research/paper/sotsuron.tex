@@ -1,0 +1,153 @@
+% !TEX program = xelatex
+\documentclass[a4paper,11pt]{article}
+
+
+% 数式
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont[ItalicFont=MS Mincho,BoldFont=MS Gothic]{MS Mincho}
+\setCJKmonofont{MS Gothic}
+\usepackage{amsmath,amsfonts}
+\usepackage{bm}
+% 画像
+% 訂正：xelatex では dvipdfmx ドライバを渡さない（図を入れた時点で壊れる）
+\usepackage{graphicx}
+\usepackage{booktabs}
+% 参照文献
+\usepackage[backend=biber,style=authoryear,giveninits=true,
+            maxbibnames=10,maxcitenames=2,uniquename=init,
+            isbn=false,eprint=false]{biblatex}
+\addbibresource{refs.bib}
+
+
+\begin{document}
+\title{Heterogeneity in Rice Yield Responses to Heat and the Aggregation Structure of Fixed Effects Estimators: Evidence from Farmland Consolidation in Japan's Kanto Region}
+\author{Yoshiki Kobayashi}
+\date{\today}
+\maketitle
+
+\begin{abstract}
+
+\end{abstract}
+
+\section{Introduction}
+
+
+
+\section{Estimand theory and the design class}
+
+\section{What the pooled estimator identifies}
+
+\section{Data, sample, and exposure}
+
+\subsection{The sample is a result, not a selection}
+
+\noindent
+The panel covers the six prefectures of Japan's Kanto region (Ibaraki, Tochigi, Gunma, Saitama, Chiba, and Kanagawa) from 2000 to 2023, at the municipal level: 209 municipalities and 4{,}584 municipality-year observations.
+Climate data are from NARO and comprise mean, maximum, and minimum temperature, precipitation, and mean solar radiation.
+
+No decision was taken to exclude Tokyo.
+The denominator of the treatment variable $\text{consol30}$---paddy area in plots of 0.2 ha or more---does not exist for some municipalities, and those municipalities are dropped at the merge with the agricultural census.
+All 67 municipalities of Tokyo fail this condition; the same mechanism removes 46 of the 56 municipalities in Kanagawa, 24 in Saitama, 9 in Chiba, and 8 in Gunma.
+Tokyo is present in the yield, crop-calendar, and weather data: it is lost at a single merge, not by selection on any outcome.
+The operative sample definition is therefore a plot-size threshold---municipalities in which paddy plots of 0.2 ha or more exist---which mechanically removes urban and mountainous areas.
+
+The substantive loss is small.
+The panel still covers 94.9\% of the paddy area of the Kanto region (Ibaraki 100.0\%, Chiba 97.9\%, Tochigi 94.2\%, Gunma 94.0\%, Saitama 87.1\%, Kanagawa 54.2\%), and Tokyo accounts for 0.16\% of that area.
+Because Tokyo drops out, every remaining unit is a prefecture (\textit{ken}), and I write ``six prefectures'' throughout.
+
+The panel is unbalanced for a separate reason, municipal mergers: all 24 years are available for 153 of the 209 municipalities, 23 have 19 years, 12 have 18, 12 have 10, and the shortest has 9.
+The estimation sample of 4{,}584 observations is the 4{,}588-row panel less four rows with missing exposure.
+
+\subsection{What the treatment variable means}
+
+\noindent
+The treatment variable is \textbf{not} the share of a municipality's paddy area that has been consolidated.
+It is the share of large plots (30 ares and above) and levelled plots \textit{within the subset of plots of 0.2 ha and above} (2010 Census of Agriculture and Forestry, time-invariant; mean 0.367, SD 0.351).
+For instance, in a municipality where 90\% of the paddy area is in plots below 0.2 ha and the remaining 10\% is entirely in plots of 1 hectare or larger, $\text{consol30}$ equals 1.0 and the municipality reads as fully consolidated.
+Coverage of the denominator is a median of 43.5\% of paddy area across municipalities (10th percentile 5.8\%, 90th percentile 77.5\%): even in major rice-producing prefectures only 30\% to 60\% of paddy area enters the denominator.
+
+However, this does not constitute mechanical confounding.
+The correlation between the coverage rate and $\text{consol30}$ is weak (Pearson's $r = 0.094$; Spearman's $\rho = 0.133$).
+Accordingly, this is treated as measurement error rather than systematic bias.
+The direction of this error is not evident a priori, with attenuation toward zero being the most likely scenario. This may explain the relatively weak significance of $\delta$.
+
+\subsection{Data sources}
+
+\noindent
+Yields per 10 ares come from the Crop Statistics Survey (e-Stat API, municipality-year).
+Heading, transplanting, and harvest dates come from the crop-calendar module of the same survey, recorded at the prefecture-year level; heading dates are complete for all seven Kanto prefectures over all 24 years.
+Daily temperature, precipitation, and solar radiation are taken from NARO's 1 km Agro-Meteorological Grid Square Data; the grid is aggregated to the municipal level by weighting each cell by its paddy field area, and municipal centroids are constructed by applying the same weight matrix to latitude and longitude, so that exposure and geography are measured on one geometry (the weighted and unweighted centroids differ by 0.83 km on average).
+$\text{consol30}$ and $\text{pipe}$ come from the 2010 Census of Agriculture and Forestry (agricultural community cards).
+Elevation, slope, and relief come from the National Land Numerical Information G04-a mesh (join rate 98.2\%); distance to the coast is the nearest distance in EPSG:2451 to the C23 coastline of the four coastal prefectures (1{,}732 line segments, 1{,}471 km in total); the forest share is built from L03-a (\texttt{L03a\_004}, code 0500) over the 3$\times$3 mesh neighbourhood of paddy cells, weighted by paddy area.
+
+\subsection{The heat variable}
+
+\noindent
+$\text{heat}_{it}$ represents the number of days with a daily maximum temperature of 35.0\,°C or higher during the observed grain-filling period.
+The analysis uses the absolute level rather than the positive deviation from the municipality mean.
+The window is given spatial variation by growing degree days (base 10, 1000\,°C-day threshold, consistent with an effective accumulated temperature of 996) and is anchored to the observed heading date of each prefecture-year, with a mean absolute offset of 1.61 days.
+Window length is the observed ripening duration of each prefecture (Chiba 43, Ibaraki 47, Saitama 47, Kanagawa 51, Tochigi 54, and Gunma 62 days; mean 49.3 days).
+Because that length is a prefecture-specific constant and is not stretched year by year, the indicator does not capture annual variation in the duration of grain filling.
+
+Window length differs across prefectures by a factor of 1.44, so $\text{heat}_{it}$ is not expressed in the same units in every prefecture.
+I do not claim that municipality fixed effects dispose of this: fixed effects absorb differences in levels, not differences in the slopes $\delta_t$ and $\gamma_t$.
+The argument is empirical instead---a version using a fixed 40-day window correlates 0.998 with the observed-window version and leaves the decomposition unchanged.
+Window length is also nearly collinear with distance to the coast ($+0.802$, against $+0.071$ for the forest share and $-0.083$ for $\text{consol30}$), so the units of exposure co-vary with one of the named contamination terms of §6.
+The mechanism bounds the damage: the variation in window length sits on September calendar days, at which 35\,°C is almost never reached, which is why a 1.44-fold difference in length still yields a correlation of 0.998 with the fixed-length version.
+The artefact also runs against the finding: a longer window records more hot days for the same heat, which makes per-day damage look smaller and pushes the interaction term positive, whereas the estimated $\gamma_{2010}$ is negative.
+
+\subsubsection*{The provenance of the threshold}
+
+\noindent
+I do not defend 35\,°C as a damage threshold, and it is not one.
+35.0\,°C is the definition of the Japan Meteorological Agency's forecast term \textit{m\={o}shobi} (``extremely hot day''), a meteorological convention rather than an agronomic finding; the agency has since announced that it will name a further category at 40\,°C, which is itself evidence that the quantity is administrative rather than physical.
+The agronomic standard for high-temperature ripening damage is a different statistic altogether: MET26, the daily mean temperature in excess of 26\,°C accumulated over the 20 days following heading.
+Since Morita (2008), chalky grains have been reported to increase sharply once the 20-day post-heading daily mean exceeds roughly 26--27\,°C, and MAFF (2006) organises the evidence around a daily mean above 26--27\,°C together with a daily minimum above 24\,°C.
+The window used here is agronomic---anchored to observed heading dates, the same family as MET26---but the threshold is meteorological.
+I name that twist of provenance rather than paper over it.
+% 要出典：チャンバー実験（35℃/夜30℃、開花後9–13日、デンプン合成酵素の不可逆的抑制）は docs に記録がない。
+% 原典を特定できなければこの段落は落とす。
+Chamber work is sometimes read as support for 35\,°C, but it does not supply a field cut-off: a set point held over a whole photoperiod is a different statistic from a momentary daily maximum.
+Nor do I argue that 35 is ``too high'' because the agronomic figure is 26: a daily mean and a daily maximum are not comparable in levels.
+
+The justification I do claim is that the indicator has been reported and distributed.
+$\text{HD\_x35}$ is not a coinage of this paper but a published agro-climatic indicator: Ishigooka et al. (2026) distribute it in HGMD-Japan, on a 1 km grid covering Japan from 1978 onwards.
+Because the indicator is a public one, what this paper's later tests reject is a distributed indicator rather than a threshold of my own choosing.
+Three caveats belong with that claim.
+First, the same dataset also distributes $\text{HD\_m26}$ (daily mean above 26\,°C), $\text{HD\_n25}$ (daily minimum above 25\,°C), and a 20-day post-heading version of $\text{HD\_m26}$, which is MET26: choosing 35 was this paper's choice and not a constraint of the data, and the source paper gives no justification for the threshold, attributing the indicator set generally to Ishigooka et al. (2011).
+Second, the functional forms do not coincide. The published $\text{HD\_x35}$ is a degree-day measure (°C$\cdot$day), whereas $\text{heat}_{it}$ here is a count of days; the published indicator corresponds to this paper's $\text{HDD35}$, not to $\text{obs\_HD35}$, and substituting a count for a dose is a researcher degree of freedom that had not been named.
+It is also consequential: a threshold effect is supported in the count space ($p = 0.0110$) but not in the degree-day space ($p = 0.0875$).
+Third, I do not rest the choice on fit, and the data would not support doing so.
+Within the estimation sample, the observed-window version ranks third of the three HD35 variants by within $R^2$ (40-day anchor $0.0657$, 20-day anchor $0.0630$, observed grain-filling window $0.0620$), and the agronomic standard MET26 has the stronger main effect ($t = -7.77$ against $-4.77$ here).
+Selecting a treatment variable by looking at the dependent variable is exactly the post-selection ruled out for the controls in §5.2, so the within $R^2$ figures are reported as a check and not as grounds.
+
+\subsubsection*{Distribution}
+
+\noindent
+The variable distributions have a bearing on the analysis.
+The mean number of exposure days is 3.087 (SD 4.433), the median is 1, and the maximum is 32; 37.1\% of the observations are zero.
+That zero share is a property of the threshold rather than of the climate, dropping to 20.1\% at 34\,°C and 9.6\% at 33\,°C.
+Prefecture-by-year cells account for 58.8\% of the variance of exposure, leaving 41.2\% between municipalities within a prefecture-year, with a residual standard deviation of 2.847 days.
+This is the basis for the treatment of inference in §5.
+
+
+
+
+
+\section{Specification and inference}
+
+\section{Results}
+
+\section{What the identifying variation does support}
+
+\section{Discussion and Conclusion}
+
+
+% 本文の \cite が揃うまでは \nocite{*} で全件を出す。
+% 投稿時には \nocite{*} を外し、引いたものだけが出ることを確かめる。
+\nocite{*}
+\printbibliography[title={References}]
+
+
+\end{document}

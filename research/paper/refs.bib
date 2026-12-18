@@ -1,0 +1,684 @@
+% =====================================================================
+%  refs.bib — 卒論の参照文献
+%  作成：2026年12月15日
+%
+%  最終更新：2026年12月16日（全件を原典で確認して埋めた。残る穴は下の3件だけ）
+%
+%  【この3段階の区別を崩さないこと】
+%   [確定]   原典で確認済み。そのまま使える
+%   [要確認] まだ確認が要る点が残っているもの
+%   [TODO]   書誌が未取得。フィールドを空にしてある（埋めずに引かない）
+%
+%  2026年12月16日時点で [確定] でないのは次の3件だけ：
+%   ・KeaneNeal2020a      — 書誌未取得（title/journal/year が空）
+%   ・RobertsSchlenker2011 — 刊年が 2011 か 2012 かで資料が割れている
+%   ・Ishigooka2021        — 著者が `others` のまま（題名・巻号頁は確定）
+%  加えて、書誌は確定でも中身の確認が残っているものが2件：
+%   ・MacKinnonWebb — 書誌は確定。ただし「どの論文を引くべきか」が未決（下記）
+%   ・ko2024aging   — 書誌は確定。ただし気温の入れ方が未確認
+%
+%  docs `261004_goals_and_todo.md` §5 の警告：
+%   「記憶から挙げているので、題名・年・掲載誌は必ず原典に当たること。
+%     この文書群では Mimura & Takewaka の誤引用で一度やられている」
+%  同じ型の誤りが reading_list のファイル名にもある：
+%   `Miura_Takewaka.pdf`（正しくは Mimura）
+%   `Trinh_..._2023.pdf`（正しくは 2025年12月）
+%  → ファイル名を書誌の根拠にしない。
+% =====================================================================
+
+
+% ---------------------------------------------------------------------
+% 1. TWFE の estimand（第2章・第3章の足場）
+% ---------------------------------------------------------------------
+
+% [確定]
+@article{dCDH2020,
+  author  = {de Chaisemartin, Cl{\'e}ment and D'Haultf{\oe}uille, Xavier},
+  title   = {Two-Way Fixed Effects Estimators with Heterogeneous Treatment Effects},
+  journal = {American Economic Review},
+  year    = {2020},
+  volume  = {110},
+  number  = {9},
+  pages   = {2964--2996}
+}
+% 引き方の注意（outline §2.1）：
+%  ・「本稿は重みが非負なので区別するために引く」は撤回済み（実測で8〜12年の重みが負）。
+%    本稿は同論文系列の複数処置の場合そのものなので、位置づけを強めるために引く
+%  ・貢献を「TWFE は misspecified」と要約しない。正しくは
+%    「暗黙の重みが設計で決まり、研究者が選んでおらず、負になりうるので符号すら保証されない」
+
+% [確定]
+@article{GoodmanBacon2021,
+  author  = {Goodman-Bacon, Andrew},
+  title   = {Difference-in-Differences with Variation in Treatment Timing},
+  journal = {Journal of Econometrics},
+  year    = {2021},
+  volume  = {225},
+  number  = {2},
+  pages   = {254--277}
+}
+
+% [確定]
+@article{BJS2024,
+  author  = {Borusyak, Kirill and Jaravel, Xavier and Spiess, Jann},
+  title   = {Revisiting Event Study Designs: Robust and Efficient Estimation},
+  journal = {Review of Economic Studies},
+  year    = {2024},
+  volume  = {91},
+  number  = {6},
+  pages   = {3253--3285}
+}
+
+% [確定] 2026年12月16日に AER の論文ページで確認。
+%  連続処置 DiD で本件に最も近い1本。
+%  掲載誌ページの citation は
+%   Callaway, Brantly, Andrew Goodman-Bacon, and Pedro H. C. Sant'Anna. 2026.
+%   "Difference-in-Differences with a Continuous Treatment."
+%   American Economic Review 116 (12): 4437--83.
+%  手元の `reading_list/Callaway-Goodman-Bacon-Sant'Anna-2025.pdf` は WP 版なので、
+%  頁を引くときは公刊版に当たること。キーは 2025 のままだが刊年は 2026 である
+@article{CGBS2025,
+  author = {Callaway, Brantly and Goodman-Bacon, Andrew and Sant'Anna, Pedro H. C.},
+  title  = {Difference-in-Differences with a Continuous Treatment},
+  journal = {American Economic Review},
+  year    = {2026},
+  month   = {12},
+  volume  = {116},
+  number  = {12},
+  pages   = {4437--4483},
+  doi     = {10.1257/aer.20240137}
+}
+
+% [確定] 2026年12月16日に Oxford Academic で確認。
+%  advance article（2026年9月8日オンライン公開、受理 2026年8月6日）なので
+%  巻・号・頁はまだ付いておらず、`utag030` は論文 ID である。
+%  提出時に巻号頁が付いていないか確認すること
+@article{Ishimaru,
+  author  = {Ishimaru, Shoya},
+  title   = {What Do We Get from Two-Way Fixed Effects Regressions? Implications from Numerical Equivalence},
+  journal = {The Econometrics Journal},
+  year    = {2026},
+  pages   = {utag030},
+  doi     = {10.1093/ectj/utag030}
+}
+
+
+% ---------------------------------------------------------------------
+% 2. 分散加重平均としての OLS（系譜）
+% ---------------------------------------------------------------------
+
+% [確定]
+@article{Angrist1998,
+  author  = {Angrist, Joshua D.},
+  title   = {Estimating the Labor Market Impact of Voluntary Military Service Using Social Security Data on Military Applicants},
+  journal = {Econometrica},
+  year    = {1998},
+  volume  = {66},
+  number  = {2},
+  pages   = {249--288}
+}
+
+% [確定]
+@article{LMW2012,
+  author  = {L{\o}ken, Katrine V. and Mogstad, Magne and Wiswall, Matthew},
+  title   = {What Linear Estimators Miss: The Effects of Family Income on Child Outcomes},
+  journal = {American Economic Journal: Applied Economics},
+  year    = {2012},
+  volume  = {4},
+  number  = {2},
+  pages   = {1--35}
+}
+
+
+% ---------------------------------------------------------------------
+% 3. 少数クラスター・少数事象の推論（第5章）
+% ---------------------------------------------------------------------
+
+% [確定]
+@article{IbragimovMuller2010,
+  author  = {Ibragimov, Rustam and M{\"u}ller, Ulrich K.},
+  title   = {t-Statistic Based Correlation and Heterogeneity Robust Inference},
+  journal = {Journal of Business \& Economic Statistics},
+  year    = {2010},
+  volume  = {28},
+  number  = {4},
+  pages   = {453--468}
+}
+
+% [確定]
+@article{CRS2017,
+  author  = {Canay, Ivan A. and Romano, Joseph P. and Shaikh, Azeem M.},
+  title   = {Randomization Tests under an Approximate Symmetry Assumption},
+  journal = {Econometrica},
+  year    = {2017},
+  volume  = {85},
+  number  = {3},
+  pages   = {1013--1030}
+}
+
+% [確定]
+@article{Conley1999,
+  author  = {Conley, Timothy G.},
+  title   = {{GMM} Estimation with Cross Sectional Dependence},
+  journal = {Journal of Econometrics},
+  year    = {1999},
+  volume  = {92},
+  number  = {1},
+  pages   = {1--45}
+}
+
+% [確定]
+@article{ConleyTaber2011,
+  author  = {Conley, Timothy G. and Taber, Christopher R.},
+  title   = {Inference with ``Difference in Differences'' with a Small Number of Policy Changes},
+  journal = {The Review of Economics and Statistics},
+  year    = {2011},
+  volume  = {93},
+  number  = {1},
+  pages   = {113--125}
+}
+
+% [確定]（docs は年を挙げていなかったが 2013 で確認した）
+@article{ChungRomano2013,
+  author  = {Chung, EunYi and Romano, Joseph P.},
+  title   = {Exact and Asymptotically Robust Permutation Tests},
+  journal = {The Annals of Statistics},
+  year    = {2013},
+  volume  = {41},
+  number  = {2},
+  pages   = {484--507}
+}
+% 用途：studentized permutation test。交換可能性が崩れても漸近的に妥当になる条件。
+% ただし本稿では年 permutation を記述統計へ降格済み（todo §3.1）
+
+% [確定]（書誌）2026年12月16日に確認。JAE 32(2), 233--254、doi 10.1002/jae.2508。
+%  【ただし、どの論文を引くかは未決である】
+%  docs が引く根拠は「都県は6ブロックしかない → Rademacher の組み合わせが 2^6 = 64
+%  → 達成可能な最小 p 値が 1/64 ≈ 0.016」であり、これは**クラスター数が少ない**ことの
+%  議論であって、**クラスターサイズが不揃い**なことの議論ではない。
+%  → 本稿の主張に対応するのは MacKinnon & Webb (2018)
+%     "The wild bootstrap for few (treated) clusters"
+%     （The Econometrics Journal 21(2), 114--135）の方である可能性が高い。
+%  §5 を書く前にどちらを引くか決めること（両方引くのでもよい）
+@article{MacKinnonWebb,
+  author  = {MacKinnon, James G. and Webb, Matthew D.},
+  title   = {Wild Bootstrap Inference for Wildly Different Cluster Sizes},
+  journal = {Journal of Applied Econometrics},
+  year    = {2017},
+  volume  = {32},
+  number  = {2},
+  pages   = {233--254},
+  doi     = {10.1002/jae.2508}
+}
+
+% [確定]
+@article{Young2019,
+  author  = {Young, Alwyn},
+  title   = {Channeling Fisher: Randomization Tests and the Statistical Insignificance of Seemingly Significant Experimental Results},
+  journal = {Quarterly Journal of Economics},
+  year    = {2019},
+  volume  = {134},
+  number  = {2},
+  pages   = {557--598}
+}
+
+
+% ---------------------------------------------------------------------
+% 4. 感度分析（T26・A3）
+% ---------------------------------------------------------------------
+
+% [確定] 2026年11月28日に `reading_list/Cinelli_Hazlett(2020).pdf`（著者版41頁）で確認。
+%  著者・題・誌・年は一致。巻号頁「82(1), 39--67」は当該 PDF に記載が無いので使わず、
+%  DOI で引く（docs の明示的な指示）
+@article{CinelliHazlett2020,
+  author  = {Cinelli, Carlos and Hazlett, Chad},
+  title   = {Making Sense of Sensitivity: Extending Omitted Variable Bias},
+  journal = {Journal of the Royal Statistical Society, Series B (Statistical Methodology)},
+  year    = {2020},
+  doi     = {10.1111/rssb.12348}
+}
+
+
+% ---------------------------------------------------------------------
+% 5. 気候被害関数・異質性（本稿の問いを置く相手）
+% ---------------------------------------------------------------------
+
+% [確定] 2026年11月27日に原典から取得。オープンアクセス（CC BY-NC 4.0）
+@article{KeaneNeal2020,
+  author  = {Keane, Michael and Neal, Timothy},
+  title   = {Climate Change and {U.S.} Agriculture: Accounting for Multidimensional Slope Heterogeneity in Panel Data},
+  journal = {Quantitative Economics},
+  year    = {2020},
+  volume  = {11},
+  number  = {4},
+  pages   = {1391--1429},
+  doi     = {10.3982/QE1319}
+}
+% 引用する数値2つ：
+%  (1) 県間の適応（傾きの FE）を無視すると高温感応度を 60〜85% 過小推定（Appendix B、p.1393 脚注6）→ RQ4 の足場
+%  (2) 両方向の異質性があるとき FE・mean-group は平均限界効果すら歪める（Appendix D、p.1392 脚注3）→ RQ3 の足場
+% 立場の違いを明示する：K&N は新しい推定量（MO-OLS）を提案する。本稿は提案しない（非Goal）
+
+% [TODO] 続編。docs は「書誌未確認。引くなら原典に当たる」。
+%  K&N (2020) 本文 p.1392 脚注2 から辿ること
+@article{KeaneNeal2020a,
+  author  = {Keane, Michael and Neal, Timothy},
+  title   = {},
+  journal = {},
+  year    = {}
+}
+
+% [確定] docs に巻号頁あり
+@article{SchlenkerRoberts2009,
+  author  = {Schlenker, Wolfram and Roberts, Michael J.},
+  title   = {Nonlinear Temperature Effects Indicate Severe Damages to {U.S.} Crop Yields under Climate Change},
+  journal = {Proceedings of the National Academy of Sciences},
+  year    = {2009},
+  volume  = {106},
+  number  = {37},
+  pages   = {15594--15598}
+}
+% §4.5 で使う注意：S&R の固定暦月は6か月・183日の積分なので窓のずれが二次的なだけ。
+% 43--62日のクリティカル窓を使う本稿には転用できない。
+% 「S&R の窓頑健性は6か月窓の性質であって一般的主張ではない」と明示的に書く
+
+% [確定]
+@article{BurkeEmerick2016,
+  author  = {Burke, Marshall and Emerick, Kyle},
+  title   = {Adaptation to Climate Change: Evidence from {US} Agriculture},
+  journal = {American Economic Journal: Economic Policy},
+  year    = {2016},
+  volume  = {8},
+  number  = {3},
+  pages   = {106--140}
+}
+
+% [確定] docs に巻号頁あり
+@article{CDS2016,
+  author  = {Costinot, Arnaud and Donaldson, Dave and Smith, Cory},
+  title   = {Evolving Comparative Advantage and the Impact of Climate Change in Agricultural Markets: Evidence from 1.7 Million Fields around the World},
+  journal = {Journal of Political Economy},
+  year    = {2016},
+  volume  = {124},
+  number  = {1},
+  pages   = {205--248}
+}
+
+% [確定] docs に巻・論文番号あり
+@article{Cui2020,
+  author  = {Cui, Xiaomeng},
+  title   = {Climate Change and Adaptation in Agriculture: Evidence from {US} Cropping Patterns},
+  journal = {Journal of Environmental Economics and Management},
+  year    = {2020},
+  volume  = {101},
+  pages   = {102306}
+}
+
+% [確定] docs に巻・論文番号あり
+@article{Kan2023,
+  author  = {Kan, Iddo and Reznik, Ami and Kaminski, Jonathan and Kimhi, Ayal},
+  title   = {The Impacts of Climate Change on Cropland Allocation, Crop Production, Output Prices and Social Welfare in {Israel}: A Structural Econometric Framework},
+  journal = {Food Policy},
+  year    = {2023},
+  volume  = {115},
+  pages   = {102311}
+}
+
+% [確定] docs に巻号頁あり
+@article{BilalKanzig2026,
+  author  = {Bilal, Adrien and K{\"a}nzig, Diego R.},
+  title   = {The Macroeconomic Impact of Climate Change: Global versus Local Temperature},
+  journal = {Quarterly Journal of Economics},
+  year    = {2026},
+  volume  = {141},
+  number  = {2},
+  pages   = {889--944}
+}
+
+% [確定]
+@article{GouelLaborde2021,
+  author  = {Gouel, Christophe and Laborde, David},
+  title   = {The Crucial Role of Domestic and International Market-Mediated Adaptation to Climate Change},
+  journal = {Journal of Environmental Economics and Management},
+  year    = {2021},
+  volume  = {106},
+  pages   = {102408}
+}
+
+% [確定] K&N が 1989年以降の適応停滞の候補として挙げているもの
+@article{Lobell2014,
+  author  = {Lobell, David B. and Roberts, Michael J. and Schlenker, Wolfram and Braun, Noah and Little, Bertis B. and Rejesus, Roderick M. and Hammer, Graeme L.},
+  title   = {Greater Sensitivity to Drought Accompanies Maize Yield Increase in the {U.S.} Midwest},
+  journal = {Science},
+  volume  = {344},
+  number  = {6183},
+  pages   = {516--519},
+  year    = {2014}
+}
+
+% [確定] 同上（作物保険の拡大）
+@article{AnnanSchlenker2015,
+  author  = {Annan, Francis and Schlenker, Wolfram},
+  title   = {Federal Crop Insurance and the Disincentive to Adapt to Extreme Heat},
+  journal = {American Economic Review},
+  year    = {2015},
+  volume = {105},
+  number = {5},
+  pages   = {262--266}
+}
+
+% [確定] 県間の異質性のみを扱う先行研究
+@article{ButlerHuybers2013,
+  author  = {Butler, Ethan E. and Huybers, Peter},
+  title   = {Adaptation of {US} Maize to Temperature Variations},
+  journal = {Nature Climate Change},
+  year    = {2013},
+  volume = {3},
+  pages = {68--72}
+}
+
+% [要確認] 刊年が未決。NBER の書籍ページは 2011、別の NBER リストは 2012 と割れている
+%  （Fullerton & Wolfram 編の印刷版は 2012年刊）。章は17、頁 271--282 は整合的。
+%  **docs は一貫して「Roberts & Schlenker (2012)」と書いているので、
+%    キーを 2011 にすると本文の引用年が docs の記述とずれる。** どちらかに揃えること。
+%  時間変動のみを扱う先行研究として引く（県間の異質性は Butler & Huybers）
+@incollection{RobertsSchlenker2011,
+  author    = {Roberts, Michael J. and Schlenker, Wolfram},
+  title     = {Is Agricultural Production Becoming More or Less Sensitive to Extreme Heat? Evidence from {U.S.} Corn and Soybean Yields},
+  booktitle = {The Design and Implementation of US Climate Policy},
+  editor    = {Fullerton, Don and Wolfram, Catherine},
+  publisher = {University of Chicago Press},
+  year      = {2011},
+  pages     = {271--282},
+  series    = {National Bureau of Economic Research Conference Report}
+}
+
+
+% ---------------------------------------------------------------------
+% 6. 閾値回帰・分布共変量（T33・T35、中間報告の FB）
+% ---------------------------------------------------------------------
+
+% [確定] 2026年12月6日に原典から取得。
+%  号（issue）が著者版 PDF に無いので、Cinelli & Hazlett と同じく巻と頁だけで引く
+@article{Hansen1999,
+  author  = {Hansen, Bruce E.},
+  title   = {Threshold Effects in Non-Dynamic Panels: Estimation, Testing, and Inference},
+  journal = {Journal of Econometrics},
+  year    = {1999},
+  volume  = {93},
+  pages   = {345--368}
+}
+% 引き方の注意（todo §5）：「Hansen (1999) を適用した」とは書かない。
+%  使えるのは 閾値効果の検定・$\hat\gamma$ の点推定・regime 別スロープのクラスター頑健な区間 まで。
+%  $\gamma$ の LR 区間は出せない（Assumption 7・8 に整数の obs_HD35 が抵触）。
+%  不均衡パネルは範囲外（脚注1）なので均衡核（153市町村・3,672行）に落とす
+
+% [確定] 2026年12月6日に原典から取得。
+%  手元ファイル名 `Trinh_Thomas-Agnan_Simioni_2023.pdf` の 2023 は誤り。
+%  著者名は表紙（Thi-Huong Trinh）と本文（Huong Trinh Thi）で揺れているが姓は Trinh。
+%  WP なので提出時に公刊版の有無を再確認すること
+@report{Trinh2025,
+  author      = {Trinh Thi, Huong and Thomas-Agnan, Christine and Simioni, Michel},
+  title       = {Scalar-on-Distribution Regression for Assessing the Impact of Climate Change on Rice Yield in {Vietnam}},
+  type        = {TSE Working Paper},
+  number      = {1410},
+  institution = {Toulouse School of Economics},
+  year        = {2025},
+  month       = {12}
+}
+% 「ヒント」ではなく直接の先行研究である。識別は本稿より弱い
+% （省FEなし・年FEなし・誤差 iid ガウス・交差項を検定して選ぶ post-selection）→ 修論の空き地
+
+% --- 以下4本は Trinh et al. の参照リスト経由の二次情報。引くなら原典に当たる ---
+
+% [確定]（もとは Trinh et al. 経由の二次情報。原典で確認した）
+@article{Carter2018,
+  author  = {Carter, Colin and Cui, Xiaomeng and Ghanem, Dalia and M{\'e}rel, Pierre},
+  title   = {Identifying the Economic Impacts of Climate Change on Agriculture},
+  journal = {Annual Review of Resource Economics},
+  year    = {2018},
+  volume  = {10},
+  number  = {1},
+  pages   = {361--380}
+}
+
+% [確定]（もとは二次情報）。低次元・非ペナルティの根拠として引く
+@article{Talska2021,
+  author  = {Talsk{\'a}, Renata and Hron, Karel and Grygar, Tom{\'a}{\v s} Mat{\v y}s},
+  title   = {Compositional Scalar-on-Function Regression with Application to Sediment Particle Size Distributions},
+  journal = {Mathematical Geosciences},
+  year    = {2021},
+  volume  = {53},
+  number  = {7},
+  pages   = {1667--1695}
+}
+
+% [確定]（もとは二次情報）
+@article{Machalova2021,
+  author  = {Machalov{\'a}, Jitka and Talsk{\'a}, Renata and Hron, Karel and G{\'a}ba, Ale{\v s}},
+  title   = {Compositional Splines for Representation of Density Functions},
+  journal = {Computational Statistics},
+  year    = {2021},
+  volume  = {36},
+  number  = {2},
+  pages   = {1031--1064}
+}
+
+% [確定]（もとは二次情報）
+@article{Boogaart2014,
+  author  = {van den Boogaart, K. Gerald and Egozcue, Juan Jos{\'e} and Pawlowsky-Glahn, Vera},
+  title   = {Bayes Hilbert Spaces},
+  journal = {Australian \& New Zealand Journal of Statistics},
+  year    = {2014},
+  volume  = {56},
+  number  = {2},
+  pages   = {171--194}
+}
+
+
+% ---------------------------------------------------------------------
+% 7. 曝露指標の出所（§4.4。2026年12月14日の撤回の根拠）
+% ---------------------------------------------------------------------
+
+% [確定] 2026年12月14日に原典から取得。2026年12月16日に著者8名・題名を補った
+@article{ishigooka2026high,
+  author  = {Ishigooka, Yasushi and Kuwagata, Tsuneo and Yoshimoto, Mayumi
+             and Hasegawa, Toshihiro and Nishimori, Motoki and Takimoto, Takahiro
+             and Wakatsuki, Hitomi and Toda, Yusuke},
+  title   = {A High-Resolution Historical Long-Term Gridded Daily Meteorological Data Set for Agricultural Climate Change Analysis in {Japan}},
+  journal = {Data in Brief},
+  year    = {2026},
+  month   = {6},
+  volume  = {66},
+  pages   = {112827},
+  doi     = {10.1016/j.dib.2026.112827},
+  issn    = {2352-3409}
+}
+% データセット：HGMD-Japan（Science Data Bank doi:10.57760/sciencedb.sdb.00001、
+%  1kmメッシュ・378,040セル・1978年〜日次更新）
+% 収録指標：HD_x35（日最高35℃超の heat dose、℃·日）・HD_m26（日平均26℃超）・
+%  HD_n25（日最低25℃超）・出穂後20日版 HD_m26（＝MET26）・穂温指標
+% §4.4 で使う事実：35℃ の根拠は記載が無い（指標群は Ishigooka et al. 2011 に一般的に帰されるだけ）。
+%  そして公開 HD_x35 は度日型で、本稿の obs_HD35 は日数である（同じ名前で呼ばない）
+
+% [確定] 指標群の帰属先（docs は「Ishigooka et al. 2011, J. Agric. Meteorol.」までだった）
+@article{ishigooka2011spatial,
+  author  = {Ishigooka, Yasushi and Kuwagata, Tsuneo and Nishimori, Motoki
+             and Hasegawa, Toshihiro and Ohno, Hiroyuki},
+  title   = {Spatial Characterization of Recent Hot Summers in {Japan} with Agro-Climatic Indices Related to Rice Production},
+  journal = {Journal of Agricultural Meteorology},
+  year    = {2011},
+  month   = {12},
+  volume  = {67},
+  number  = {4},
+  pages   = {209--224},
+  doi     = {10.2480/agrmet.67.4.5},
+  issn    = {0021-8588}
+}
+
+% [要確認] 題名・誌・巻号頁は確定したが、**著者が `others` のままである**。
+%  現状「Ishigooka et al.」としか出ない。共著者を埋めること
+@article{Ishigooka2021,
+  author  = {Ishigooka, Y. and others},
+  title   = {Revision of Estimates of Climate Change Impacts on Rice Yield and Quality in {Japan} by Considering the Combined Effects of Temperature and {CO}$_2$ Concentration},
+  journal = {Journal of Agricultural Meteorology},
+  year    = {2021},
+  volume = {77},
+  number = {2},
+  pages   = {139--149}
+}
+
+% [確定] 気象庁の予報用語。§4.4 の中心的な事実
+@online{JMA_kion,
+  author  = {{気象庁}},
+  title   = {気温に関する用語},
+  year    = {2026},
+  url     = {https://www.jma.go.jp/jma/kishou/know/yougo_hp/kion.html},
+  urldate = {2026-12-14}
+}
+% 猛暑日 ＝ 日最高気温35.0℃以上。
+% [要確認] 「2007年の予報用語改正で追加された」は二次情報。引くなら一次資料で裏を取る。
+% なお気象庁は2026年2月27日に40℃以上の日の名称を定めると発表しており、
+% この種の用語が行政的に改訂されうることの傍証になる（→ 物理定数ではない）
+
+% [確定] 2026年12月16日に J-STAGE で確認。題名は正しい。
+%  【訂正】誌名は「日本作物学会紀要」ではなく **「日本作物学会紀事」** である
+%  （docs から引き継いだ誤り）。pp.1--12、doi 10.1626/jcs.77.1
+@article{Morita2008,
+  author  = {{森田敏}},
+  title   = {イネの高温登熟障害の克服に向けて},
+  journal = {日本作物学会紀事},
+  year    = {2008},
+  volume  = {77},
+  number  = {1},
+  pages   = {1--12},
+  doi     = {10.1626/jcs.77.1}
+}
+% §4.4 で使う事実：出穂後20日間の日平均気温がおおむね 26〜27℃ を超えると白未熟粒が急増
+% この総説のキーワードに「デンプン合成」「夜温」が入っている。
+% → §4.4 で出典が付いていないチャンバー実験の記述（35℃／夜30℃、開花後9〜13日、
+%    デンプン合成酵素の不可逆的抑制）は、ここに当たれば典拠が立つ見込みがある
+
+% [確定] docs に題・発行主体・年あり
+@report{MAFF2006,
+  author      = {{農林水産省}},
+  title       = {水稲の高温障害の克服に向けて},
+  type        = {水稲高温対策連絡会議資料},
+  institution = {農林水産省},
+  year        = {2006}
+}
+% §4.4 で使う事実：日平均 26〜27℃ かつ日最低 24℃ 超で白未熟粒が多発。
+% 【重要】本文初稿にあった「日最高32℃／日平均27〜28℃／日最低23〜24℃」は
+%  docs の記録と合わない。原典で確定すること
+
+
+% ---------------------------------------------------------------------
+% 8. 農学（第4章・第4.5節・第4.6節）
+% ---------------------------------------------------------------------
+
+% [確定] 2026年10月23日に原典から取得。オープンアクセス（CC BY-NC-ND 4.0）。
+%  編者名は Mimura（三村）。手元の `Miura_Takewaka.pdf` というファイル名が誤っている
+% ISBN 978-981-96-2435-5（eBook 978-981-96-2436-2）。biber の検証が通らないので
+%  フィールドには入れず、ここに控えておく
+@collection{MimuraTakewaka2025,
+  editor    = {Mimura, Nobuo and Takewaka, Satoshi},
+  title     = {Climate Change Impacts and Adaptation Strategies in Japan: Integrated Research toward Climate Resilient Society},
+  publisher = {Springer Nature Singapore},
+  year      = {2025},
+  doi       = {10.1007/978-981-96-2436-2}
+}
+% 【禁止】本書を「ラグ気温制御の方法論的根拠」として引かない。
+%  両名は編者であり、本書にラグ気温の記述は無い（todo の訂正事項1）
+
+% [確定] 第4章。頁は `261004_phenology_decomposition_2014_2023.md` §参照文献 より
+@incollection{Hasegawa2025,
+  author    = {Hasegawa, Toshihiro and Ishigooka, Yasushi and Nakazono, Kenichi and Sugiura, Toshihiko and Wakatsuki, Hitomi},
+  title     = {Coping with Climate Change: An Evaluation of Agricultural Impacts and Adaptation in {Japan}},
+  booktitle = {Climate Change Impacts and Adaptation Strategies in Japan: Integrated Research toward Climate Resilient Society},
+  editor    = {Mimura, Nobuo and Takewaka, Satoshi},
+  publisher = {Springer Nature Singapore},
+  year      = {2025},
+  pages     = {45--58},
+  doi       = {10.1007/978-981-96-2436-2_4}
+}
+% §4.5 で使う事実：MET26 も MAFF 報告の実測出穂期にアンカーされており、本稿と同一 family。
+% 【ただし】「同一 family」は窓についてだけ。MET26 は度日・日平均・閾値26 で
+%  obs_HD35（日数・日最高・閾値35）とは指標として別物である（§10 の禁止事項）
+% §6 で使う数値：MET26 が1℃上昇で一等米比率 −15ポイント
+
+% [確定] 第5章
+@incollection{Sakurai2025,
+  author    = {Sakurai, Gen},
+  title     = {Learn and Predict from Data: Statistical Analysis of Climate Change Impacts on Crop Production},
+  booktitle = {Climate Change Impacts and Adaptation Strategies in Japan: Integrated Research toward Climate Resilient Society},
+  editor    = {Mimura, Nobuo and Takewaka, Satoshi},
+  publisher = {Springer Nature Singapore},
+  year      = {2025},
+  pages     = {63--73}
+}
+% §4.5 で使う事実：Sakurai は推奨品種特性表＝時間不変の作期なので、年次の出穂変動を表現できない
+
+% [確定] 2026年12月16日に題名・著者9名を補った
+@article{Wakatsuki2024,
+  title     = {Effectiveness of Heat Tolerance Rice Cultivars in Preserving Grain Appearance Quality under High Temperatures in {Japan}---A Meta-Analysis},
+  author    = {Wakatsuki, Hitomi and Takimoto, Takahiro and Ishigooka, Yasushi and Nishimori, Motoki and Sakata, Mototaka and Saida, Naoya and Akagi, Kosuke and Makowski, David and Hasegawa, Toshihiro},
+  journal   = {Field Crops Research},
+  volume    = {310},
+  pages     = {109303},
+  year      = {2024},
+  month     = {4},
+  issn      = {0378-4290},
+  doi       = {10.1016/j.fcr.2024.109303}
+}
+% 約1300の圃場観測のメタ分析。MET26 = 2℃ のとき白未熟粒率が
+%  weak 45% / medium 24% / tolerant 11%
+
+% [確定] 高温耐性ランクの5段階標準化（2017年）。docs の「Sato 2017」の実体は
+%  農研機構の成果情報である（査読論文ではない）
+@misc{naro2017_koon,
+  author       = {{佐藤宏之} and {石井卓朗} and {太田久稔} and {前田英郎} and {出田収}
+                  and {竹内善信} and {梶亮太} and {長岡一朗} and {平林秀介} and {重宗明子}
+                  and {田村克徳}},
+  title        = {北海道を除く全国の水稲高温登熟性標準品種の選定},
+  howpublished = {農研機構 次世代作物開発研究センター 2017年の成果情報},
+  year         = {2017},
+  url          = {https://www.naro.go.jp/project/results/4th_laboratory/nics/2017/17_038.html},
+  urldate      = {2026-12-16}
+}
+
+
+% ---------------------------------------------------------------------
+% 9. 本稿と同設計の比較対象（§4.4 を書く前に本文を確認すること）
+% ---------------------------------------------------------------------
+
+% [確定]（書誌）。**ただし気温の入れ方は未確認のままである。**
+%  RIETI 版・東北大版（TUPD-2025-006）とも PDF が暗号化されていて機械で読めなかった。
+%  手元のビューアでは開けるはずなので、§4.4 を書く前に自分で確認すること。
+%  検索結果にあった「27℃ を超える1日の追加が収量を下げる」は未検証なので引用しない
+@techreport{ko2024aging,
+  author      = {Ko, Yi-Chun and Uchida, Shinsuke and Hibiki, Akira},
+  title       = {Aging Farmers and the Role of Community in Adaptation to Extreme Temperature Effects on Crop Yields},
+  institution = {Research Institute of Economy, Trade and Industry (RIETI)},
+  type        = {RIETI Discussion Paper Series},
+  number      = {24-E-069},
+  year        = {2024},
+  month       = {9},
+  url         = {https://www.rieti.go.jp/en/publications/summary/24090001.html}
+}
+% 市町村レベルの日本の水稲パネル 2001--2018 で、本稿とほぼ同一の設計
+
+
+% ---------------------------------------------------------------------
+% 10. 方法論的アーキテクチャの参照（引くかは未定）
+% ---------------------------------------------------------------------
+
+% [確定]
+@article{ShapiroWalker2018,
+  author  = {Shapiro, Joseph S. and Walker, Reed},
+  title   = {Why Is Pollution from {US} Manufacturing Declining? The Roles of Environmental Regulation, Productivity, and Trade},
+  journal = {American Economic Review},
+  year    = {2018},
+  volume  = {108},
+  number = {12},
+  pages   = {3814--3854}
+}

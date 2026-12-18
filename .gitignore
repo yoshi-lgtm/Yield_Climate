@@ -77,3 +77,10 @@ REPO_CLEANUP.md
 
 # git バックアップ（漏洩前の履歴を含むのでコミットしない）
 *.bundle
+
+# 実行ログ（再生成可能・差分が読めない）
+*_log.txt
+
+# LaTeX 生成ファイル（biber）
+*.bcf
+*.run.xml
