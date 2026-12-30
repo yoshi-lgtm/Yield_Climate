@@ -532,12 +532,30 @@
 }
 % データセット：HGMD-Japan（Science Data Bank doi:10.57760/sciencedb.sdb.00001、
 %  1kmメッシュ・378,040セル・1978年〜日次更新）
-% 収録指標：HD_x35（日最高35℃超の heat dose、℃·日）・HD_m26（日平均26℃超）・
-%  HD_n25（日最低25℃超）・出穂後20日版 HD_m26（＝MET26）・穂温指標
-% §4.4 で使う事実：35℃ の根拠は記載が無い（指標群は Ishigooka et al. 2011 に一般的に帰されるだけ）。
-%  そして公開 HD_x35 は度日型で、本稿の obs_HD35 は日数である（同じ名前で呼ばない）
+% 【訂正 2026年12月30日】§4.4 の引用先は ishigooka2011spatial に付け替えた。
+%  12月14日に「収録指標は HD_x35・HD_m26・HD_n25・出穂後20日版 HD_m26・穂温指標」「35℃ の根拠は
+%  記載が無い」と書いたが、どちらも裏が取れていない。原典の変数表には当たれておらず
+%  （PMC は bot チェック、ScienceDirect は 403、Science Data Bank は JS 描画）、公開記述に出る
+%  派生指標は heat stress index（＝HD_m26）・paddy water temperature（tw0/twi）・穂温（ptm5dc）だけである。
+%  → HD_x35 を収録しているかが確定するまで、本文で「このデータセットが配布している」と書かない。
+%  指標の定義と 35℃ の出所は ishigooka2011spatial の方で確認済みなので、引くならそちらで足りる。
 
-% [確定] 指標群の帰属先（docs は「Ishigooka et al. 2011, J. Agric. Meteorol.」までだった）
+% [確定] 2026年12月30日に J-STAGE から全文 PDF を取得して確認した。**§4.4 の引用先はこちらである。**
+%  HD_x35・HD_m26・HD_n25 を定義しているのはこの論文で、HGMD-Japan（ishigooka2026high）ではない。
+%  原文（2. Methods）：
+%   "we used two HD values as indices of daytime and nighttime heat stress, daily maximum temperature
+%    above the threshold value of 35C (HD_x35), and daily minimum temperature above the threshold
+%    value of 25C (HD_n25), respectively. These two threshold values were decided by referring to the
+%    threshold of `the extremely hot day' (mosho-bi, in Japanese) and `the sultry night' (nettai-ya,
+%    in Japanese) established by JMA."
+%   "we examined the HD of daily mean temperature above the threshold temperature of 26C (HD_m26)"（出穂後20日間）
+%   "We also calculated HD_x35 during the 7 days around the heading date to use as an indicator of
+%    heat stress affecting spikelet fertility (see Hasegawa et al., 2008)."
+%  HD = heat dose = 閾値超過分の積算（℃·日。Fig. 2 の軸は "Spatially integrated HD_x35 (C day km2)"）。
+%  本文の HD_x35 は 6〜9月の積算で、本稿の実測登熟期窓とは窓も違う。
+% §4.4 で使う事実：35℃ の根拠は書かれており、原典は気象庁の予報用語（猛暑日・熱帯夜）に帰している。
+%  「配布元に正当化が無い」とは書かない（これは誤りだった）。
+%  そして原典の HD_x35 は度日型で、本稿の obs_HD35 は日数である（同じ名前で呼ばない）
 @article{ishigooka2011spatial,
   author  = {Ishigooka, Yasushi and Kuwagata, Tsuneo and Nishimori, Motoki
              and Hasegawa, Toshihiro and Ohno, Hiroyuki},

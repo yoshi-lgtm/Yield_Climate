@@ -137,13 +137,15 @@ I name that twist of provenance rather than paper over it.
 Chamber work is sometimes read as support for 35\,°C, but it does not supply a field cut-off: a set point held over a whole photoperiod is a different statistic from a momentary daily maximum.
 Nor do I argue that 35 is ``too high'' because the agronomic figure is 26: a daily mean and a daily maximum are not comparable in levels.
 
-The justification I do claim is that the indicator has been reported and distributed.
-$\text{HD\_x35}$ is not a coinage of this paper but a published agro-climatic indicator: Ishigooka et al. (2026) distribute it in HGMD-Japan, on a 1 km grid covering Japan from 1978 onwards.
-Because the indicator is a public one, what this paper's later tests reject is a distributed indicator rather than a threshold of my own choosing.
+The justification I do claim is that the indicator has been defined and reported.
+$\text{HD\_x35}$ is not a coinage of this paper but a published agro-climatic indicator: Ishigooka et al. (2011) define it, on a 1 km mesh covering Japan for 1978--2010, as a heat dose accumulated above a daily maximum of 35\,°C.
+Because the indicator is a published one, what this paper's later tests reject is a reported indicator rather than a threshold of my own choosing.
 Three caveats belong with that claim.
-First, the same dataset also distributes $\text{HD\_m26}$ (daily mean above 26\,°C), $\text{HD\_n25}$ (daily minimum above 25\,°C), and a 20-day post-heading version of $\text{HD\_m26}$, which is MET26: choosing 35 was this paper's choice and not a constraint of the data, and the source paper gives no justification for the threshold, attributing the indicator set generally to Ishigooka et al. (2011).
+First, the same paper defines $\text{HD\_m26}$ (daily mean above 26\,°C, accumulated over the 20 days following heading, which is MET26) and $\text{HD\_n25}$ (daily minimum above 25\,°C): choosing 35 was this paper's choice and not a constraint of the data.
+Nor is the threshold unexplained at source. Ishigooka et al. (2011) state that the values of 35\,°C and 25\,°C were set by reference to the Japan Meteorological Agency's \textit{m\={o}shobi} and \textit{nettaiya}, so the provenance I named above is the one the authors of the indicator give themselves.
 Second, the functional forms do not coincide. The published $\text{HD\_x35}$ is a degree-day measure (°C$\cdot$day), whereas $\text{heat}_{it}$ here is a count of days; the published indicator corresponds to this paper's $\text{HDD35}$, not to $\text{obs\_HD35}$, and substituting a count for a dose is a researcher degree of freedom that had not been named.
 It is also consequential: a threshold effect is supported in the count space ($p = 0.0110$) but not in the degree-day space ($p = 0.0875$).
+The windows do not coincide either: Ishigooka et al. (2011) accumulate the index over June to September, and use a separate seven-day window around heading as an indicator of spikelet fertility, whereas the window used here is the observed grain-filling period.
 Third, I do not rest the choice on fit, and the data would not support doing so.
 Within the estimation sample, the observed-window version ranks third of the three HD35 variants by within $R^2$ (40-day anchor $0.0657$, 20-day anchor $0.0630$, observed grain-filling window $0.0620$), and the agronomic standard MET26 has the stronger main effect ($t = -7.77$ against $-4.77$ here).
 Selecting a treatment variable by looking at the dependent variable is exactly the post-selection ruled out for the controls in §5.2, so the within $R^2$ figures are reported as a check and not as grounds.
