@@ -2,9 +2,13 @@
 %  refs.bib — 卒論の参照文献
 %  作成：2026年12月15日
 %
-%  最終更新：2026年12月31日（§2b を新設して FWL の3件を追加した。
-%   3件とも [要確認]、つまり原典に当たっていない。引く前に JSTOR で巻号頁を確認すること。
-%   Lovell2008 は証明の参照先。同日に「引く」と決めた。引き方は §2b のコメント）
+%  最終更新：2026年12月31日（3件 + 1件。
+%   (1) §2b を新設して FWL の3件を追加した。3件とも [要確認]、つまり原典に当たっていない。
+%       引く前に JSTOR で巻号頁を確認すること。Lovell2008 は証明の参照先で、
+%       同日に「引く」と決めた。引き方は §2b のコメント
+%   (2) dCDH2023（複数処置）を [確定] で追加した。「汚染（contamination）」という語の典拠で、
+%       第3章 P17 の定義で引く。あわせて第2章 L51 の「複数処置」の引用を
+%       dCDH2020 から差し替え、dCDH2020 の `options` の重複行を消した）
 %
 %  前回更新：2026年12月19日（3件。
 %   (1) NizalovaMurtazashvili2016 を原典で確認して追加した（§3.5 A2 の根拠。これが未確認だったため
@@ -48,7 +52,6 @@
 @article{dCDH2020,
   author  = {de Chaisemartin, Cl{\'e}ment and D'Haultf{\oe}uille, Xavier},
   options = {useprefix=true},  % 既定だと引用が Chaisemartin になる
-  options = {useprefix=true},  % 既定だと引用が Chaisemartin になる
   title   = {Two-Way Fixed Effects Estimators with Heterogeneous Treatment Effects},
   journal = {American Economic Review},
   year    = {2020},
@@ -56,11 +59,41 @@
   number  = {9},
   pages   = {2964--2996}
 }
-% 引き方の注意（outline §2.1）：
+% dCDH2020 の引き方の注意（outline §2.1）：
 %  ・「本稿は重みが非負なので区別するために引く」は撤回済み（実測で8〜12年の重みが負）。
 %    本稿は同論文系列の複数処置の場合そのものなので、位置づけを強めるために引く
+%    （ただし「複数処置」そのものを引くのは下の dCDH2023 である）
 %  ・貢献を「TWFE は misspecified」と要約しない。正しくは
 %    「暗黙の重みが設計で決まり、研究者が選んでおらず、負になりうるので符号すら保証されない」
+
+% [確定] 2026年12月31日に追加。書誌は NBER w30564・arXiv 2012.10077・
+%  Sciences Po の研究ポータル・RePEc で確認した。
+%
+% 【本稿での役割】「汚染（contamination）」という語の典拠。
+%  この論文は、処置が複数あるとき処置1の係数が「処置1の効果の加重和（重みは負にもなる）
+%  ＋ 他の処置の効果の加重和」に分解されることを示し、後者に掛かる重みを
+%  `contamination weights` と呼んでいる。要旨の `may be contaminated by other
+%  treatments' effects` が語の出所である。本稿の3つの汚染項はこれと同型なので、
+%  第3章 P17 の定義でこれを引く。語を自分で作らないこと。
+%
+% 【注意1】「複数処置」を引くならこちらであって dCDH2020 ではない。
+%  2020年の AER 論文は単一処置の異質効果と負の重みの話である。
+%  2026年12月31日に第2章 L51 の \textcite{dCDH2020} をこのキーに差し替えた。
+% 【注意2】本稿の用法は dCDH より広い。dCDH の汚染は「他の処置の因果効果」に掛かるが、
+%  本稿の汚染は「対立モデルの他の係数」に掛かる。他の係数が因果効果であることを
+%  前提にしていない（P34 の「帰属は対立モデルに相対的」と整合させるため）。
+%  P17 でこの差を1文で断ること。
+@article{dCDH2023,
+  author  = {de Chaisemartin, Cl{\'e}ment and D'Haultf{\oe}uille, Xavier},
+  options = {useprefix=true},  % 既定だと引用が Chaisemartin になる
+  title   = {Two-Way Fixed Effects and Differences-in-Differences Estimators with Several Treatments},
+  journal = {Journal of Econometrics},
+  year    = {2023},
+  volume  = {236},
+  number  = {2},
+  pages   = {105480},
+  doi     = {10.1016/j.jeconom.2023.105480}
+}
 
 % [確定]
 @article{GoodmanBacon2021,
