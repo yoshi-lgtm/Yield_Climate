@@ -36,7 +36,28 @@
 
 ## 2. 段落の設計（13段落）
 
+### 2.0 本文の見出し（`\subsection`）
+
+`261102_outline.md` §7 の番号を使う。**§7.4 を1つ足す**（論点 B の決定）。
+
+| outline | LaTeX | 段落 |
+|---|---|---|
+| §7.0 | **見出しを置かない**（`\section` 直後の地の文） | 7-P1 |
+| §7.1 | `\subsection{Two geographic channels}` | 7-P2〜7-P4 |
+| §7.1.1 | `\subsubsection{Damage functions by consolidation quartile}` | 7-P5〜7-P8 |
+| §7.2 | `\subsection{A limitation of this design}` | 7-P9・7-P10 |
+| §7.3 | `\subsection{Robustness}` | 7-P11・7-P12 |
+| **§7.4（新設）** | `\subsection{A change of estimand, not a robustness check}` | 7-P13 |
+
+**7-P5〜7-P8 を `\subsection` に昇格させないこと。** 昇格させると制限が §7.3 に繰り下がり、`ch8_discussion.md` 8-P9 と README の「§7.2 を見よ」がすべてずれる。
+
 ### 2.1 何が支えられているか（7-P1〜7-P4）
+
+**7-P1 には見出しを付けない。** outline の §7.0「この章の位置づけ」がこれだが、`\section` の直後の地の文として置く。LaTeX は 7.0 という番号を振れないし、1段落のために小節を立てると「位置づけの節」が独立した主張に見える。
+
+```latex
+\subsection{Two geographic channels}   % 7-P2〜7-P4
+```
 
 #### 7-P1 — 章の位置づけの明示
 
@@ -69,6 +90,12 @@
 - **【`coast` と `lon` の決着しなさ】** 相関 -0.594 の代理どうしの競争は**測定誤差の小さい方が勝つだけ**で、経度は誤差なしに測れる。**機序を名指しできる `coast` を本文に、経度は頑健性に回す。決着しないし、決着できないと書く**
 
 ### 2.2 整備率方向の図（7-P5〜7-P8。**この章の主図**）
+
+```latex
+\subsubsection{Damage functions by consolidation quartile}
+```
+
+**`\subsection` ではなく `\subsubsection` にする。** outline では 7-P2〜7-P8 が §7.1 の一塊なので、ここを `\subsection` にすると制限が §7.3 に繰り下がり、**`ch8_discussion.md` 8-P9 と README の「§7.2 を見よ」が全部ずれる**。
 
 #### 7-P5 — 四分位ごとの被害関数
 
@@ -110,6 +137,10 @@
 
 ### 2.3 この設計の制限（7-P9〜7-P10）
 
+```latex
+\subsection{A limitation of this design}
+```
+
 #### 7-P9 — 曝露窓が気象に内生的である
 
 - **【主張】** **曝露窓そのものが気象に内生的である**
@@ -144,6 +175,15 @@
 - **【卒論での扱い】** **制限として書くだけでよい**（反実仮想を回さないので）。**修論ではこれが方法論的優位になる**（§8.4）
 
 ### 2.4 ロバストネスの方針（7-P11〜7-P13）
+
+**この塊は小節2つに分かれる。論点 B の決定（T25 に独立の見出しを付ける）がここに効く。**
+
+```latex
+\subsection{Robustness}                                      % 7-P11・7-P12
+\subsection{A change of estimand, not a robustness check}    % 7-P13
+```
+
+後者は outline に無い小節である（§7.4 になる）。**「推定対象の変更」を `\subsection` で立てないと、論点 B の決定が効かない** —— ロバストネスの節の最後の段落に置けば、読者はロバストネスの一項目として読む。
 
 #### 7-P11 — 閾値感度は本文のはしごに置く
 

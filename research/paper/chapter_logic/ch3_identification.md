@@ -60,7 +60,26 @@
 
 ## 2. 段落の設計（P16–P50。要約。詳細は `261219_ch23_logic.md` §3）
 
+### 2.0 本文の見出し（`\subsection`）
+
+`261102_outline.md` §3 の番号をそのまま使う。**塊と小節が1対1に対応する唯一の章である。**
+
+| outline | LaTeX | 段落 |
+|---|---|---|
+| §3.1 | `\subsection{The identity}` | P16〜P18 |
+| §3.1.1 | `\subsubsection{The axis of saturation is not unique}` | P19〜P22 |
+| §3.2 | `\subsection{Properties of the identity}` | P23〜P29 |
+| §3.3 | `\subsection{Why this is an estimand, not a misspecification}` | P30〜P37 |
+| §3.4 | `\subsection{Why the partition by year is privileged}` | P38〜P42 |
+| §3.5 | `\subsection{Assumptions for reading the interaction causally}` | P43〜P50 |
+
+**§3.1.1 だけは番号付きにすること。** 第2章 L51 が `the proof is deferred to §3.1.1` と前送りしている。
+
 ### 2.1 恒等式（P16〜P18）
+
+```latex
+\subsection{The identity}
+```
 
 #### P16 — 舞台設定
 プール式と年別飽和式を並べ、$\tilde D$ を $D=h\cdot c$ の「**他の全プール回帰子**への射影残差」と定義する。**その「他の全プール回帰子」が何を含むか（年×水準項・$X$・FE）をここで列挙する** —— P18 の直交性の主張がこの列挙に乗っている。
@@ -90,6 +109,12 @@ $\tilde D$ が年別交差式の設計行列の張る空間に属する（$D=\su
 
 ### 2.2 飽和の軸は年に限らない（P19〜P22。**定理として書く**）
 
+```latex
+\subsubsection{The axis of saturation is not unique}
+```
+
+**番号付きにすること（`*` 版にしない）。** 第2章 L51 が `the proof is deferred to §3.1.1` と前送りしているので、3.1.1 という番号が印刷されないと参照が宙に浮く。
+
 #### P19 — 成立条件はただ一つ
 条件は「**飽和モデルの列空間がプールモデルの列を含む**」ことだけである。$D=\sum_g\mathbb{1}[g]\,D$ なので、$g$ は年でも用量ビンでも年×用量セルでも都県でもよい。
 
@@ -103,6 +128,10 @@ $\tilde D$ が年別交差式の設計行列の張る空間に属する（$D=\su
 この一般化は dCDH / Goodman-Bacon / BJS への**補足**である。彼らの系譜は軸を時間（と群）に固定しているが、**連続処置では軸が一意でない**（第2章 P4 の回収）。**「どちらの軸が正しいか」はここで書かない。**
 
 ### 2.3 恒等式の性質（P23〜P29。**2部構成**）
+
+```latex
+\subsection{Properties of the identity}
+```
 
 **「重みは何でないか」（P23–P26）→「だから何ができるか」（P27–P29）。** 英語では段落をこの2つに割る。
 
@@ -132,6 +161,10 @@ $$\hat\delta_{\text{pool}}-\hat\theta=\underbrace{\sum_t(w_{D,t}-a_t)\hat\delta_
 
 ### 2.4 なぜ misspecification ではなく estimand で語るか（P30〜P37）
 
+```latex
+\subsection{Why this is an estimand, not a misspecification}
+```
+
 #### P30 — 前提を飛ばさない（**最重要の段落**）
 $\delta_t$ が年で動くのに単一 $\delta$ を推定すれば、それは**定義上 misspecification であり、$\omega_t$ 分解はそれを否定しない**。問題は「**どちらの言い方が仮定が弱く、情報量が多いか**」である。**この譲歩を先に置くことでしか、以下の①〜⑥は優越の主張として読まれない。**
 
@@ -158,6 +191,10 @@ K&N (2020) は同種の主張を**新しい推定量を作って**示した。�
 
 ### 2.5 なぜ年の分割が特権的なのか（P38〜P42）
 
+```latex
+\subsection{Why the partition by year is privileged}
+```
+
 #### P38 — 答え：特権的ではない
 恒等式は任意の分割について成立し、**年・都県・用量ビン・年×用量の4通りで実際に走らせてある**（誤差 -1.8e-14 〜 -2.9e-14）。**英語では「§3.1.1 の定理を本標本に当てると、こうなる」と明示して開く**（論点 D）。独立の話題にすると P34 と二度言うことになる。
 
@@ -182,6 +219,10 @@ K&N (2020) は同種の主張を**新しい推定量を作って**示した。�
 → §4 に移した。
 
 ### 2.6 交差項を因果的に読むための仮定（P43〜P50）
+
+```latex
+\subsection{Assumptions for reading the interaction causally}
+```
 
 #### P43 — なぜここに置くか（節の冒頭に1段落）
 P30 で「misspecification ではなく estimand で語る」と決めた直後に、「**ではどういう仮定の下なら因果的に読めるのか**」を置く。これにより**恒等式が「代数的な珍品」ではなく「識別仮定の診断装置」である**ことが初めて明示される。**欲しい推定対象を先に書く** —— 潜在結果関数の交差偏微分 $\theta_{\text{mod}}=\partial^2 E[y(h)\mid c]/\partial h\,\partial c$。

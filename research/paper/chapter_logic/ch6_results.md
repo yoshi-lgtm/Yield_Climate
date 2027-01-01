@@ -36,7 +36,34 @@
 
 ## 2. 段落の設計（34段落）
 
+### 2.0 本文の見出し（`\subsection`）
+
+`261102_outline.md` §6 の番号を使う。**段落の塊と小節は1対1ではない**（2.4 と 2.9 が2小節に割れる）。
+
+| outline | LaTeX | 段落 |
+|---|---|---|
+| §6.0 | **見出しを置かない**（執筆の指示であって節ではない） | — |
+| §6.1 | `\subsection{Numerical verification of the identity}` | 6-P1 |
+| §6.2 | `\subsection{Where the weight concentrates}` | 6-P2〜6-P4 |
+| §6.2.1 | `\subsubsection{The same identity read along the dose axis}` | 6-P5〜6-P7 |
+| §6.2.2 | `\subsubsection{The double decomposition by year and dose}` | 6-P8 |
+| §6.2.3 | `\subsubsection{Negative weights on negative effects give a positive contribution}` | 6-P9・6-P10 |
+| §6.2.4 | `\subsubsection{The interaction is not linear in exposure}` | 6-P11〜6-P14 |
+| §6.2.4a | `\subsubsection{Four functional forms of the dose--response curve}` | 6-P15〜6-P17 |
+| §6.2.5 | `\subsubsection{How much does the assessment of heat risk change?}` | 6-P18〜6-P23 |
+| §6.3 | `\subsection{The contamination terms have names}` | 6-P24〜6-P27 |
+| §6.4 | `\subsection{Adding controls in sequence}` | 6-P28・6-P29 |
+| §6.4.1 | `\subsubsection{The window-length ladder}` | 6-P30 |
+| §6.5 | `\subsection{Interval estimates}` | 6-P31・6-P32 |
+| §6.6 | `\subsection{Apparent heterogeneity in time and space has one source}` | 6-P33・6-P34 |
+
+**第4階層は作らない。** outline の 6.2.5.0〜6.2.5.5 は6段落（6-P18〜6-P23）であって6小節ではない。`article` クラスで 6.2.5.1 を出すと `\paragraph` になり、既定で番号も付かない。
+
 ### 2.1 恒等式の数値検証（6-P1）
+
+```latex
+\subsection{Numerical verification of the identity}
+```
 
 #### 6-P1 — 恒等式が閉じる
 
@@ -46,6 +73,10 @@
 - **【ここで書かない】** $\sum_t w_t = 1$ が成り立つことを関数形や推定の妥当性の証拠として引かない（§10。恒等式から自動なので落ちようがない）
 
 ### 2.2 重みの集中：年軸（6-P2〜6-P4）
+
+```latex
+\subsection{Where the weight concentrates}
+```
 
 #### 6-P2 — 年別の表
 
@@ -75,6 +106,10 @@
 - **【落とすものの正体】** 共通標本が落とすのは「端の2年」ではなく**各市町村の初年と最終年**で、428行のうち 63行は 2000年でも 2023年でもない（§10）
 
 ### 2.3 重みの集中：用量軸（6-P5〜6-P7）
+
+```latex
+\subsubsection{The same identity read along the dose axis}
+```
 
 #### 6-P5 — 軸を替える
 
@@ -114,6 +149,13 @@
 
 ### 2.4 年×用量の二重分解と負の重み（6-P8〜6-P10）
 
+**この塊は小節2つに分かれる。**
+
+```latex
+\subsubsection{The double decomposition by year and dose}   % 6-P8
+\subsubsection{Negative weights on negative effects give a positive contribution}  % 6-P9・6-P10
+```
+
 #### 6-P8 — 二重分解
 
 - **【主張】** 年軸の2つの看板の正体は、年×用量のセルで名指しできる
@@ -146,6 +188,10 @@
 - **【ここで書かない】** 機序を思いつきで後付けしない（§8.3 の限界に送る）／$\hat\delta_b$ を「圃場整備の因果効果」と読まない（§10）
 
 ### 2.5 関数形（6-P11〜6-P14）
+
+```latex
+\subsubsection{The interaction is not linear in exposure}
+```
 
 #### 6-P11 — 用量ビン版の同質性 Wald は線形性の検定である
 
@@ -203,6 +249,12 @@
 
 ### 2.6 4形の用量反応曲線（6-P15〜6-P17。**図を1枚置く**）
 
+```latex
+\subsubsection{Four functional forms of the dose--response curve}
+```
+
+**番号が問題になる唯一の箇所。** `261102_outline.md` はこれを「6.2.4a」と呼んでいるが、LaTeX は 6.2.4a を振れない。番号付きで置けば**印刷される番号は 6.2.5 になり、以降が1つずつ繰り下がる**（シナリオ型 target が 6.2.6）。→ §3 の論点 E を見ること。
+
 #### 6-P15 — 曝露の定義についての前置き
 
 - **【主張】** **4形の比較は $h$ を日数に固定したうえでの話である**
@@ -243,6 +295,12 @@
 - **【一行】** **「報告式は精度が高い」は、高用量で精度が高いことを意味しない。** 高用量で $t$ が落ちないのは**その形が高用量で何が起きるかを問えないから**である
 
 ### 2.7 シナリオ型 target（6-P18〜6-P23）
+
+```latex
+\subsubsection{How much does the assessment of heat risk change?}
+```
+
+**この中に見出しを作らない。** outline の 6.2.5.0〜6.2.5.5 は6項目あり、6-P18〜6-P23 の6段落と1対1に対応している。**項目＝段落なので、第4階層の見出しは要らない**（`article` クラスで 6.2.5.1 を出すと `\paragraph` になり、しかも既定で番号が付かない）。
 
 #### 6-P18 — 報告式は $Q$ を区別できない（**代数から先に言う**）
 
@@ -315,6 +373,10 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 
 ### 2.8 汚染項に名前が付く（6-P24〜6-P27）
 
+```latex
+\subsection{The contamination terms have names}
+```
+
 #### 6-P24 — 4項の内訳
 
 - **【主張】** 汚染項は物理的に名指しできる
@@ -369,6 +431,13 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 
 ### 2.9 統制のはしご（6-P28〜6-P30）
 
+**この塊は小節2つに分かれる。**
+
+```latex
+\subsection{Adding controls in sequence}      % 6-P28・6-P29
+\subsubsection{The window-length ladder}      % 6-P30
+```
+
 #### 6-P28 — R0–R5
 
 - **【主張】** 追加の順序は事前の機序で固定し、統計量を見て並べ替えていない
@@ -408,6 +477,10 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 
 ### 2.10 区間推定（6-P31〜6-P32）
 
+```latex
+\subsection{Interval estimates}
+```
+
 #### 6-P31 — 表と informative null
 
 | 対象 | VCV | 推定値 | t | 95%CI |
@@ -431,6 +504,10 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 - **【IM が汚染項に使えないこと】** 汚染は $\gamma_t$ の年次変動から生じるが都県別の年飽和は推定不能で、**粗視化そのものが汚染項を壊す**（28.2% → 5.0%）。**(c) を塞ぐのと同じ $G=6$ の階数制約である**
 
 ### 2.11 見かけの異質性の帰着（6-P33〜6-P34）
+
+```latex
+\subsection{Apparent heterogeneity in time and space has one source}
+```
 
 #### 6-P33 — 散らばりの表
 
@@ -459,7 +536,7 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 
 ---
 
-## 3. 第6章の論点（4件）→ **2026年12月31日に A〜D とも推奨どおりに確定した。以下は決定事項として読む**
+## 3. 第6章の論点（5件）→ **A〜D は 2026年12月31日に推奨どおり確定した。E は未決（2027年1月1日に追加）**
 
 **論点 A：§6.2.5（シナリオ型 target）を第6章に置くか、独立の章にするか。**
 分量は小節6本で、第6章の3割を占める。独立させれば RQ4 が章として立つ。
@@ -475,6 +552,17 @@ $$\underbrace{\theta^{\text{pool}}_Q-\theta^{\text{dose}}_Q}_{\text{評価の総
 **論点 D：§6.6（見かけの異質性の帰着）を第6章の最後に置くか、第7章の冒頭に置くか。**
 内容は「地理が効く」なので第7章の前振りでもある。
 → **決定：第6章の最後に残す。** これは**前半（診断）の結論**であって後半（構成）の導入ではない。第7章の冒頭に置くと、第7章が「地理の効果の章」になり、**§7.0 の「後半が null になったので差し替えた」という設計の明示が弱くなる**。→ **反映済み**（§2.11 が章の最後、第7章は §7.0 の位置づけから始まる）
+
+**論点 E：「§6.2.4a」の番号をどうするか（2027年1月1日に追加。未決）。**
+`261102_outline.md` は4形の用量反応曲線を「6.2.4a」と呼んでいる。T30 で後から挿入した節なので、以降を繰り下げないための内部ラベルである。**LaTeX は 6.2.4a という番号を振れない。** 選択肢は3つある。
+
+| | 印刷される番号 | 代償 |
+|---|---|---|
+| (a) 番号付きで置く | 4形が **6.2.5**、シナリオが **6.2.6** | docs 側の「§6.2.5 = シナリオ」という参照が全部ずれる |
+| (b) `\subsubsection*` で番号なし | 前後の番号は不変 | 番号付きの兄弟の中に無番号が1つ混じる。目次にも出ない |
+| (c) §6.2.4 に統合して小節を立てない | 前後の番号は不変 | 図が関数形の節に埋もれる。論点 B（図は本文に必須）と衝突する |
+
+→ **推奨は (a)。** 印刷された PDF を読む審査員にとって、番号は節を探す唯一の手がかりである。内部ラベル「6.2.4a」を守るために読者の側の参照を壊すのは順序が逆で、ずれるのは docs の参照だけなので直せる。ただし **(a) を採るなら、`chapter_logic` と `docs` の「§6.2.5」「§6.2.4a」を機械的に置換する作業が発生する**ので、着手前に決めること。第2章 L51 のような tex 側の前送りは §6 までしか無いので、本文への波及は無い。
 
 ---
 

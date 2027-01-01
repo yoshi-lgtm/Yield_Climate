@@ -32,7 +32,25 @@
 
 ## 2. 段落の設計（16段落）
 
+### 2.0 本文の見出し（`\subsection`）
+
+`261102_outline.md` §5 の番号をそのまま使う。塊と小節が1対1に対応する。
+
+| outline | LaTeX | 段落 |
+|---|---|---|
+| §5.1 | `\subsection{The reporting specification}` | 5-P1〜5-P3 |
+| §5.2 | `\subsection{Geographic controls are chosen by mechanism, not by test statistics}` | 5-P4〜5-P5 |
+| §5.3 | `\subsection{Disclosure of researcher degrees of freedom}` | 5-P6〜5-P8 |
+| §5.4 | `\subsection{Three null hypotheses and the method each requires}` | 5-P9〜5-P12 |
+| §5.5 | `\subsection{Threats to identification}` | 5-P13〜5-P16 |
+
+§5.3 が §5.2 の直後に来ることは論点 A の決定である。**小節の順序を入れ替えないこと。**
+
 ### 2.1 本番スペック（5-P1〜5-P3）
+
+```latex
+\subsection{The reporting specification}
+```
 
 #### 5-P1 — 式
 
@@ -57,6 +75,12 @@ $$\ln y_{it} = \alpha_i + \tau_t + \sum_{t\neq 2000}\mathbb{1}[t]\big(c_i + \tex
 
 ### 2.2 地理統制の選び方（5-P4〜5-P5）
 
+```latex
+\subsection{Geographic controls are chosen by mechanism, not by test statistics}
+```
+
+**見出しで主張する。** 「Geographic controls」だけにすると、§5.2 が手続きの節に見え、P17 の「検定統計量で選ばない」という宣言が本文の中に埋もれる。
+
 #### 5-P4 — 事前の機序で選ぶ
 
 - **【主張】** 地理統制は、**heat の限界被害を修飾する機序を名指しできるかどうか**で選んだ
@@ -77,6 +101,10 @@ $$\ln y_{it} = \alpha_i + \tau_t + \sum_{t\neq 2000}\mathbb{1}[t]\big(c_i + \tex
 - **【ここで書かない】** 「$\chi^2$ でスペックを選んだ」と読まれる書き方（§10）
 
 ### 2.3 研究者の自由度の開示（5-P6〜5-P8）
+
+```latex
+\subsection{Disclosure of researcher degrees of freedom}
+```
 
 #### 5-P6 — 日付表
 
@@ -105,6 +133,10 @@ $$\ln y_{it} = \alpha_i + \tau_t + \sum_{t\neq 2000}\mathbb{1}[t]\big(c_i + \tex
 - **【次への接続】** 統制を順に足した各段で、プール係数・主項・汚染項・$\omega_{2010}$・同質性検定がどう動くかを全部出す。読者は好きな段で止まって読める
 
 ### 2.4 推論方式（5-P9〜5-P12）
+
+```latex
+\subsection{Three null hypotheses and the method each requires}
+```
 
 #### 5-P9 — 帰無仮説を3つに分ける
 
@@ -144,6 +176,10 @@ $$\ln y_{it} = \alpha_i + \tau_t + \sum_{t\neq 2000}\mathbb{1}[t]\big(c_i + \tex
 - **【なぜ節の末尾か】** 第6章 §6.5 で「Conley で $t$ が 4.71 → 2.34 に落ちる」を書くときに、読者が「空間相関を入れたら弱くなった」と読まないための前提になる。**第6章で書くと言い訳に見える**
 
 ### 2.5 識別への脅威（5-P13〜5-P16）
+
+```latex
+\subsection{Threats to identification}
+```
 
 #### 5-P13 — 2010年の政策ショック
 
