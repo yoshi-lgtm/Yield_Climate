@@ -13,6 +13,8 @@
 % 訂正：xelatex では dvipdfmx ドライバを渡さない（図を入れた時点で壊れる）
 \usepackage{graphicx}
 \usepackage{booktabs}
+% 付録の表は浮かせない。15個を float にすると小節の見出しだけが先に固まる
+\usepackage{float}
 % 参照文献
 % uniquelist=false：これが既定の true だと、同姓の別エントリ（Ishigooka 2011/2021/2026）を
 % 区別しようとして引用が「Ishigooka, Kuwagata, Nishimori, et al.」と展開される。
@@ -289,6 +291,327 @@ This is the basis for the treatment of inference in §5.
 % 投稿時には \nocite{*} を外し、引いたものだけが出ることを確かめる。
 \nocite{*}
 \printbibliography[title={References}]
+
+\appendix
+
+\section{Numerical appendix}
+
+This appendix holds the tables that Chapter~6 reports but does not print in the body. The division follows the rule that the body carries one table for each finding the introduction promises, plus the control ladder; everything that varies an axis, a cut, a functional form or a scenario is collected here. Percentages are shares of the reported pooled coefficient unless the column says otherwise. No row is emphasised: the body states which rows carry the argument.
+
+\subsection{Weight concentration by axis}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Sensitivity of the top dose bin to where the bin is cut}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llrrrlr}
+\toprule
+Cut & Top bin & $n$ & Share of sample & $w$ & $\hat{\delta}_b$ ($t$) & $w$ / share \\
+\midrule
+A, baseline & 11 days and over & 350 & 7.6\% & $+$0.9700 & $+$0.001300 (1.42) & 12.70 \\
+B, coarse   & 6 days and over  & 835 & 18.2\% & $+$1.0821 & $+$0.001278 (1.41) & 5.94 \\
+D, shifted  & 15 days and over & 159 & 3.5\% & $+$0.7100 & $+$0.001790 (1.65) & 20.47 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The weight on the top bin exceeds its share of the sample by a factor of 5.94 to 20.47, so the concentration survives every cut, but its size does not. Cut C is not reported in the underlying notes.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Where the signs turn, by cut}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lll}
+\toprule
+Cut & First bin in which $\hat{\delta}_b > 0$ & First bin in which $w > 0$ \\
+\midrule
+A, baseline & 11 days and over ($t$ 1.42) & 6--10 days \\
+B, coarse   & 6 days and over ($t$ 1.41)  & 6 days and over \\
+D, shifted  & 15 days and over ($t$ 1.65) & 8--14 days \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The position at which the sign turns moves with the cut, so it is not to be read as a continuous threshold in exposure.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{A negative weight on a negative coefficient makes a positive contribution}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lcccr}
+\toprule
+Bin & $\hat{\delta}_b$ & $w_b$ & Contribution & Share of pooled value \\
+\midrule
+11 days and over & $+$ & $+$ & $+$ & $+$79.8\% \\
+6--10 days       & $-$ & $+$ & $-$ & $-$11.7\% \\
+3--5 days        & $-$ & $-$ & $+$ & $+$8.6\% \\
+1--2 days        & $-$ & $-$ & $+$ & $+$22.3\% \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The two bins with negative weights hold negative coefficients, so together they add 30.9 per cent to the reported value rather than subtracting from it.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Attribution is relative to the axis of saturation}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+Axis & Main term & Contam.\ heat & Contam.\ coast & Contam.\ forest & Residual \\
+\midrule
+Year, 24 levels        & $+$78.3\% (1.35) & $-$5.2\% ($-$0.91) & $+$28.2\% (4.71) & $-$1.4\% ($-$0.51) & $-2.9\times10^{-14}$ \\
+Dose bin, 4 levels     & $+$99.0\% (1.70) & $+$1.8\% (2.50) & $-$3.1\% ($-$0.85) & $+$2.3\% (2.11) & $-1.8\times10^{-14}$ \\
+Year $\times$ dose, 77 & $+$80.8\% (1.47) & $+$15.9\% (1.75) & $+$13.1\% (1.59) & $-$9.7\% ($-$1.37) & $-1.9\times10^{-14}$ \\
+Prefecture, 6 levels   & $-$44.4\% ($-$0.80) & --- & --- & --- & $-2.4\times10^{-14}$ \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The identity closes on every axis---the residual never exceeds $2.9\times10^{-14}$---but the share attributed to the main term runs from $-$44.4 to $+$99.0 per cent. The prefecture row has no contamination columns because the geographical interactions are collinear with the prefecture blocks.
+\end{table}
+
+\subsection{Functional form}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The profile of $\delta(h)$ under the quadratic form}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrr}
+\toprule
+$h$ & $\delta(h)$ & $t$ \\
+\midrule
+0 & $-$0.00273 & $-$1.86 \\
+3.09, the sample mean & $-$0.00123 & $-$1.16 \\
+5.62 & 0.00000 & 0.00 \\
+9.67, the 2010 mean & $+$0.00197 & $+$1.95 \\
+15 & $+$0.00456 & $+$2.60 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The interaction changes sign at 5.62 days of exposure, which is above the sample mean and below the 2010 mean.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Robustness of the curvature to the exposure threshold}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrlll}
+\toprule
+Indicator & Zero share & Linear pooled $\hat{\delta}$ ($t$) & $h^{2}\times c$ ($t$) & $h^{*}$ \\
+\midrule
+\texttt{obs\_HD35} & 37.1\% & $+$0.00158 (1.73) & $+$0.000243 (2.65) & 5.62 \\
+\texttt{obs\_HD34} & 20.1\% & $+$0.00096 (1.62) & $+$0.000178 (4.44) & 9.69 \\
+\texttt{obs\_HD33} & 9.6\%  & $+$0.00036 (0.86) & $+$0.0000871 (3.03) & 13.95 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+Lowering the threshold by two degrees drops the zero share from 37.1 to 9.6 per cent and costs the linear coefficient its significance, yet the curvature term keeps its sign and its significance throughout. The turning point $h^{*}$ moves with the threshold, so it is a property of the indicator rather than of the crop.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The damage function under four functional forms, evaluated at the sample mean of the consolidation rate (0.3671)}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Form & $h$ = 1 & 3 & 6 & 11 & 15 & 20 \\
+\midrule
+Linear pooled, the reported form & $-$0.157\% & $-$0.471\% & $-$0.942\% & $-$1.727\% & $-$2.355\% & $-$3.140\% \\
+Quadratic & $-$0.172\% & $-$0.499\% & $-$0.948\% & $-$1.586\% & $-$1.997\% & $-$2.385\% \\
+Dose bins & $-$0.060\% & $-$0.005\% & $-$1.108\% & $-$1.602\% & $-$1.602\% & $-$1.602\% \\
+Spline & $+$0.047\% & $+$0.141\% & $-$0.725\% & $-$2.401\% & $-$1.944\% & $-$1.371\% \\
+\midrule
+Spread across the four forms & 0.219 & 0.640 & 0.382 & 0.815 & 0.753 & 1.769 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The spread is not monotone in exposure: it widens to 0.640 percentage points at three days, narrows to 0.382 at six, and reaches 1.769 at twenty. Searched over the whole grid, the four forms cross at 7.25 days, where the spread is 0.037 percentage points.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Significance of the same four forms, and where it holds}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrl}
+\toprule
+Form & $t$ at $h$ = 3 & $t$ at $h$ = 11 & $t$ at $h$ = 20 & Range with $|t| \ge 1.96$ \\
+\midrule
+Linear pooled & $-$4.87 & $-$4.87 & $-$4.87 & [1, 20], the upper end being the edge of the grid \\
+Quadratic & $-$2.96 & $-$4.78 & $-$1.86 & [1, 19.25] \\
+Dose bins & $-$0.02 & $-$3.78 & $-$3.78 & [5.25, 20], the upper end as above \\
+Spline & 0.64 & $-$4.74 & $-$0.87 & [5.25, 16.25] \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+Only the linear form is significant across the whole grid, and it is the one form whose $t$ does not vary with $h$. The two flexible forms lose significance at the top of the range, which is where the four forms disagree most.
+\end{table}
+
+\subsection{Scenario estimands}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The three scenario distributions}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llp{5.4cm}}
+\toprule
+$Q$ & Construction & Reading \\
+\midrule
+$Q_{\text{hist}}$ & the whole panel, 2000--2023, $n$ = 4{,}584 & historical exposure to heat \\
+$Q_{2010}$ & the 2010 cross-section, $n$ = 196, mean HD35 9.67 days & vulnerability to an extreme summer \\
+$Q_{\text{top5}}$ & the five years of highest exposure & average vulnerability in recent hot years \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The gap between the reported form and a flexible one, split into an aggregation error and a functional-form error}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrrrl}
+\toprule
+$Q$ & Linear pooled & Year-saturated & Dose bins & Aggregation & Functional form & Total gap, 95\% CI \\
+\midrule
+$Q_{\text{hist}}$ & $-$0.471\% ($-$4.87) & $-$0.447\% ($-$1.77) & $-$0.175\% ($-$1.47) & $-$0.024\% ($-$0.10) & $-$0.271\% ($-$1.20) & $-$0.296\% [$-$0.521, $-$0.070] \\
+$Q_{2010}$ & $-$0.457\% ($-$4.68) & $-$0.559\% ($-$2.14) & $-$0.052\% ($-$0.59) & $+$0.102\% (0.52) & $-$0.507\% ($-$2.14) & $-$0.405\% [$-$0.561, $-$0.250] \\
+$Q_{\text{top5}}$ & $-$0.457\% ($-$4.68) & $-$0.445\% ($-$4.81) & $-$0.233\% ($-$2.79) & $-$0.012\% ($-$0.17) & $-$0.212\% ($-$2.92) & $-$0.224\% [$-$0.367, $-$0.081] \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The aggregation error is indistinguishable from zero under every scenario, $|t| \le 0.52$. What separates the reported form from a flexible one is the functional form, not the aggregation. Under $Q_{2010}$ the total gap is positive in the sense that pooling overstates the damage, which is the opposite of the sign under the other two scenarios.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The price of allowing year-to-year heterogeneity depends on the scenario}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+$Q$ & se, linear pooled & se, year-saturated & Ratio & $t$, pooled & $t$, saturated \\
+\midrule
+$Q_{\text{hist}}$ & 0.0968\% & 0.2519\% & 2.60 & $-$4.87 & $-$1.77 \\
+$Q_{2010}$ & 0.0977\% & 0.2609\% & 2.67 & $-$4.68 & $-$2.14 \\
+$Q_{\text{top5}}$ & 0.0977\% & 0.0925\% & 0.95 & $-$4.68 & $-$4.81 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+Saturating in year inflates the standard error by a factor of 2.60 under the historical distribution but by 0.95 under the high-exposure years, where the saturated estimate is the more precise of the two. The cost of heterogeneity is therefore a property of the scenario, not of the estimator.
+\end{table}
+
+\subsection{Robustness of the named contamination term}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The level of the \texttt{coast} contamination and the ratio it forms}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrl}
+\toprule
+Specification & Contam.\ \texttt{coast} & $\hat{\delta}_{\text{pool}}$ & Ratio & Which part of the ratio moved \\
+\midrule
+Reporting specification & $+$0.000446 & $+$0.001580 & $+$28.2\% & --- \\
+Fixed 40-day window & $+$0.000433 & $+$0.001422 & $+$30.4\% & mainly the denominator fell \\
+Fixed control placement & $+$0.000342 & $+$0.001672 & $+$20.5\% & mainly the numerator fell \\
+Subsample 2010--2023 & $+$0.000441 & $+$0.002235 & $+$19.7\% & the denominator alone rose \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The ratio moves between 19.7 and 30.4 per cent, but the level of the contamination term is stable at 0.000342 to 0.000446. The ratio is therefore reported together with the level, because the ratio can move for a reason that has nothing to do with the contamination.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{The window-length ladder}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llrrlll}
+\toprule
+Indicator & Window & $\hat{\delta}_{\text{pool}}$ & Main term & Contam.\ \texttt{coast} ($t$) & $\chi^2(23)$ ($p$) & Negative weights \\
+\midrule
+\texttt{obs\_HD35}, reporting & 43--62, by prefecture & $+$0.001580 & 78.3\% & $+$28.2\% (4.71) & 37.1 (0.032) & 8 \\
+\texttt{c40\_HD35} & 40, fixed & $+$0.001422 & 72.2\% & $+$30.4\% (4.75) & 36.3 (0.039) & 8 \\
+\texttt{c50\_HD35} & 50, fixed & $+$0.001579 & 79.1\% & $+$28.1\% (4.81) & 37.1 (0.032) & 8 \\
+\texttt{c20\_HD35} & 20, fixed & $+$0.000677 & 73.7\% & $+$54.3\% (3.98) & 30.7 (0.131) & 5 \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+Halving the window to twenty days more than halves the pooled coefficient and raises the \texttt{coast} contamination to 54.3 per cent of it, while the test of homogeneity stops rejecting. The three longer windows agree closely, which is why the argument does not rest on the exact length.
+\end{table}
+
+\subsection{Where the apparent heterogeneity goes}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Dispersion of the year-specific and prefecture-specific coefficients, with and without the geographical interactions}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Direction & Without geography & Reporting specification & Change \\
+\midrule
+Year, sd($\hat{\delta}_t$) & 0.00799 & 0.00341 & $-$57\% \\
+Prefecture, pooled, sd($\hat{\delta}_p$) & 0.00373 & 0.00167 & $-$55\% \\
+Prefecture, $\delta_{2010}$ & 0.00650 & 0.00280 & $-$57\% \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+One omitted interaction accounts for rather more than half of the dispersion in both directions, and by almost the same proportion in each.
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Gunma}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrl}
+\toprule
+ & Without geography & Reporting specification & Distance from the other five \\
+\midrule
+Pooled $\delta_p$ & $+$0.00765 & $-$0.00216 & 3.6 SD to 1.5 SD \\
+$\delta_{p,2010}$ & $+$0.01529 & $-$0.00560 & 11.5 SD to 4.1 SD \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The prefecture that looked anomalous changes sign once the geographical interactions enter, and its distance from the other five falls from 11.5 to 4.1 standard deviations in the 2010 cross-section. It does not become ordinary; it stops being a separate puzzle.
+\end{table}
 
 
 \end{document}
