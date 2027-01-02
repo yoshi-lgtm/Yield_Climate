@@ -259,7 +259,7 @@ def fig_geometry():
 
 
 # =====================================================================
-# 図4（§6.2.1）重みの集中と 2010年の寄与
+# 図4（§6.2.1）年ごとの重みと寄与
 # =====================================================================
 def fig_weights():
     rows = [r for r in read("s4_by_year.csv") if r["spec"].startswith("L.")]
@@ -268,77 +268,67 @@ def fig_weights():
         by[r["year"]] = r
     d = sorted(by.values(), key=lambda r: r["year"])
 
+    yr = [int(r["year"]) for r in d]
     w = [float(r["omega"]) for r in d]
-    b = [float(r["delta"]) * 100 for r in d]
     sh = [float(r["share"]) for r in d]
-    yr = [r["year"] for r in d]
+    MARK = (2010, 2015, 2023)
 
-    fig, ax = plt.subplots(figsize=(5.3, 3.75))
+    fig, (a1, a2) = plt.subplots(
+        2, 1, figsize=(5.6, 4.45), sharex=True,
+        gridspec_kw={"height_ratios": [1.0, 1.3], "hspace": 0.16},
+    )
 
-    # 寄与が負になる二象限を薄く敷く（重みと係数の符号が食い違う側）
-    lim_w = (-0.075, 0.315)
-    lim_b = (-0.88, 0.62)
-    ax.add_patch(plt.Rectangle((lim_w[0], 0), -lim_w[0], lim_b[1],
-                               facecolor="0.94", edgecolor="none", zorder=0))
-    ax.add_patch(plt.Rectangle((0, lim_b[0]), lim_w[1], -lim_b[0],
-                               facecolor="0.94", edgecolor="none", zorder=0))
+    def bars(ax, vals):
+        for x, v in zip(yr, vals):
+            if v >= 0:
+                ax.bar(x, v, width=0.72, facecolor="0.28",
+                       edgecolor="0.28", linewidth=0.5, zorder=3)
+            else:
+                ax.bar(x, v, width=0.72, facecolor="white",
+                       edgecolor="0.28", linewidth=0.7, zorder=3)
+        ax.axhline(0, color="0.35", lw=0.6, zorder=4)
+        grid(ax)
 
-    for x, y, sv in zip(w, b, sh):
-        size = 14 + 3.1 * abs(sv)
-        if sv >= 0:
-            ax.scatter([x], [y], s=size, facecolor="0.25", edgecolor="0.25",
-                       linewidth=0.6, zorder=3)
-        else:
-            ax.scatter([x], [y], s=size, facecolor="white", edgecolor="0.25",
-                       linewidth=0.8, zorder=3)
+    # 目で縦に追う3年に薄い帯を敷く（2段をつなぐ）
+    for ax in (a1, a2):
+        for t in MARK:
+            ax.axvspan(t - 0.5, t + 0.5, facecolor="0.93",
+                       edgecolor="none", zorder=0)
 
-    ax.axvline(0, color="0.35", lw=0.6)
-    ax.axhline(0, color="0.35", lw=0.6)
+    bars(a1, w)
+    bars(a2, sh)   # share はすでに％
 
-    mark = {"2010": (-9, -7), "2015": (10, -2), "2023": (-7, -8),
-            "2012": (0, 9), "2011": (9, 6), "2005": (-7, -7)}
-    for x, y, sv, t in zip(w, b, sh, yr):
-        if t in mark:
-            ax.annotate("%s  %s%%" % (t, signed(sv, 1)),
-                        xy=(x, y), xytext=mark[t], textcoords="offset points",
-                        fontsize=7.6, color="0.1",
-                        ha="right" if mark[t][0] < 0 else ("center" if mark[t][0] == 0 else "left"))
+    a1.set_ylim(-0.035, 0.315)
+    a2.set_ylim(-34, 96)
+    a1.set_ylabel("Weight\n$\\omega_{D,t}$", linespacing=1.35)
+    a2.set_ylabel("Contribution\n(% of the pooled value)", linespacing=1.35)
+    a1.yaxis.set_major_locator(MultipleLocator(0.1))
+    a2.yaxis.set_major_locator(MultipleLocator(25))
 
-    ax.set_xlim(*lim_w)
-    ax.set_ylim(*lim_b)
-    grid(ax)
-    ax.set_xlabel("Weight on the year, $\\omega_{D,t}$")
-    ax.set_ylabel("Year coefficient, $\\hat{\\delta}_t$\n(% of yield per day, per unit of $c$)",
-                  linespacing=1.3)
-    ax.set_title("What each year contributes to the pooled coefficient",
-                 loc="left", fontsize=9)
+    for t in MARK:                       # 年だけ。数値は軸が持つ
+        a1.annotate(str(t), xy=(t, 0.307), ha="center", va="top",
+                    fontsize=7.6, color="0.1")
 
-    handles = [
-        plt.Line2D([], [], ls="", marker="o", markersize=4.6,
-                   markerfacecolor="0.25", markeredgecolor="0.25",
-                   label="adds to the pooled value"),
-        plt.Line2D([], [], ls="", marker="o", markersize=4.6,
-                   markerfacecolor="white", markeredgecolor="0.25",
-                   label="subtracts from it"),
-    ]
-    ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=7.4,
-              handletextpad=0.4, borderpad=0.2)
+    a2.set_xlim(1999.2, 2023.8)
+    a2.xaxis.set_major_locator(MultipleLocator(5))
+    a2.set_xlabel("Year")
+    a1.set_title("The reported coefficient, year by year", loc="left", fontsize=9)
 
-    fig.subplots_adjust(left=0.155, right=0.985, top=0.905, bottom=0.355)
+    fig.subplots_adjust(left=0.175, right=0.985, top=0.905, bottom=0.345)
     fig.text(0.015, 0.015,
-             "Marker area is the size of the contribution; the labels give it as a "
-             "share of the pooled value.\n"
-             "A year's contribution is the product of the two axes, so neither settles "
-             "it alone: 2023 carries\n"
-             "nearly the weight of 2010, 0.213 against 0.273, and contributes an eighth "
-             "as much, while 2015\n"
-             "carries a twentieth of the weight and subtracts 27.2 per cent. Eight of the "
-             "twenty-four weights\n"
-             "are negative; in the shaded quadrants the two signs disagree, so 2005 adds "
-             "to the total with a\n"
-             "negative weight. The shares sum to the main term, 78.3 per cent. The size of "
-             "the concentration\n"
-             "is a dial, not a constant: the weight on 2010 is 0.091 under MET26.",
+             "A year's contribution is the product of the weight above it and that "
+             "year's coefficient, so the two\n"
+             "panels do not match: 2023 carries nearly the weight of 2010, 0.213 "
+             "against 0.273, and contributes an\n"
+             "eighth as much. Open bars are negative. Eight of the twenty-four weights "
+             "are negative, all of them\n"
+             "small; 2005 has a negative weight on a negative coefficient and so "
+             "contributes positively. The twenty-\n"
+             "four contributions sum to the main term, 78.3 per cent, not to 100: the "
+             "three contamination terms are\n"
+             "not in this figure. The size of the concentration is a dial, not a "
+             "constant: the weight on 2010 is 0.091\n"
+             "under MET26.",
              **NOTE)
     fig.savefig(os.path.join(HERE, "fig_weights.pdf"))
     plt.close(fig)
