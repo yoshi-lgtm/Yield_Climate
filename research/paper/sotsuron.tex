@@ -21,6 +21,9 @@
             maxbibnames=10,maxcitenames=2,uniquename=init,uniquelist=false,
             isbn=false,eprint=false]{biblatex}
 \addbibresource{refs.bib}
+% urldate を年ラベルに使わせない。刊行年の無い資料（MAFFeikyo）が
+% アクセス年で (MAFF 2027) と出てしまうため。該当は1件のみ。
+\DeclareLabeldate{\field{date}\field{year}\field{eventdate}\field{origdate}\literal{nodate}}
 
 
 \begin{document}
@@ -209,9 +212,11 @@ The agronomic standard for high-temperature ripening damage is a different stati
 Since \textcite{Morita2008}, chalky grains have been reported to increase sharply once the 20-day post-heading daily mean exceeds roughly 26--27\,°C, and \textcite{MAFF2006} organises the evidence around a daily mean above 26--27\,°C together with a daily minimum above 24\,°C.
 The window used here is agronomic---anchored to observed heading dates, the same family as MET26---but the threshold is meteorological.
 I name that twist of provenance rather than paper over it.
-% 要出典：チャンバー実験（35℃/夜30℃、開花後9–13日、デンプン合成酵素の不可逆的抑制）は docs に記録がない。
-% 原典を特定できなければこの段落は落とす。
-Chamber work is sometimes read as support for 35\,°C, but it does not supply a field cut-off: a set point held over a whole photoperiod is a different statistic from a momentary daily maximum.
+% 出典確認済（2027-01-02）：MAFFeikyo（１）高温障害の発生の仕組み。
+% 「開花後９日から13日の間に昼温35℃，夜温30℃の高温処理を行うとイネ胚乳のでんぷん合成酵素
+%  活性は著しい低下を示し，酵素活性は常温に戻したとしても回復しない」。一次データは東北農試
+%  の平成10年（1998年）の試験。35℃・夜30℃・開花後9〜13日・不可逆性はいずれも原文どおり。
+Chamber work is sometimes read as support for 35\,°C \parencite{MAFFeikyo}, but it does not supply a field cut-off: a set point held over a whole photoperiod is a different statistic from a momentary daily maximum.
 Nor do I argue that 35 is ``too high'' because the agronomic figure is 26: a daily mean and a daily maximum are not comparable in levels.
 
 The justification I do claim is that the indicator has been defined and reported.
