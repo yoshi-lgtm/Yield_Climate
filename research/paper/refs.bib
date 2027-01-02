@@ -573,6 +573,7 @@
 %  WP なので提出時に公刊版の有無を再確認すること
 @report{Trinh2025,
   author      = {Trinh Thi, Huong and Thomas-Agnan, Christine and Simioni, Michel},
+  shortauthor = {Trinh, Huong Thi and Thomas-Agnan, Christine and Simioni, Michel},
   title       = {Scalar-on-Distribution Regression for Assessing the Impact of Climate Change on Rice Yield in {Vietnam}},
   type        = {TSE Working Paper},
   number      = {1410},
@@ -580,6 +581,13 @@
   year        = {2025},
   month       = {12}
 }
+%  shortauthor を付けた理由（2027年1月2日）：付けないと参考文献が
+%  「Trinh Thi, H., C. Thomas-Agnan, and M. Simioni」、本文引用が
+%  「Trinh Thi et al. (2025)」になる。方針文書 261206 §1.2 は「姓は Trinh として
+%  扱う」としているので、引用ラベルだけ Trinh に寄せる。
+%  3名そろえた shortauthor にしてあるのは、{{Trinh}} の1語だと et al. が消えて
+%  単著に見えるため（検証：A: Trinh et al. (2025) / B: (Trinh et al. 2025)）。
+%  shortauthor は引用だけに効き、参考文献の綴りは author のまま原典どおりである
 % 「ヒント」ではなく直接の先行研究である。識別は本稿より弱い
 % （省FEなし・年FEなし・誤差 iid ガウス・交差項を検定して選ぶ post-selection）→ 修論の空き地
 
