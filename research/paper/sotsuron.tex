@@ -274,6 +274,36 @@ That zero share is a property of the threshold rather than of the climate, dropp
 Prefecture-by-year cells account for 58.8\% of the variance of exposure, leaving 41.2\% between municipalities within a prefecture-year, with a residual standard deviation of 2.847 days.
 This is the basis for the treatment of inference in §5.
 
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Descriptive statistics for the estimation sample}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+ & Mean & SD & Min & Median & Max & Zero \\
+\midrule
+\multicolumn{7}{l}{\textit{Exposure and weather} (4{,}584 municipality-years)} \\
+\quad Days $\geq$ 35\,°C ($\text{heat}_{it}$, reported) & 3.087 & 4.433 & 0 & 1.000 & 32.00 & 37.1\% \\
+\quad Days $\geq$ 34\,°C & 6.032 & 6.518 & 0 & 4.000 & 37.00 & 20.1\% \\
+\quad Days $\geq$ 33\,°C & 10.043 & 8.353 & 0 & 8.000 & 44.00 & 9.6\% \\
+\quad MET26 (°C$\cdot$day) & 21.291 & 15.716 & 0 & 19.460 & 76.57 & 4.8\% \\
+\quad CDD20 (°C$\cdot$day) & 20.937 & 68.697 & 0 & 1.703 & 964.48 & 33.7\% \\
+\addlinespace
+\multicolumn{7}{l}{\textit{Outcome} (4{,}584 municipality-years)} \\
+\quad Yield (kg per 10\,a) & 503.97 & 41.46 & 231 & 508.00 & 618.00 & 0.0\% \\
+\addlinespace
+\multicolumn{7}{l}{\textit{Treatment and its comparator} (209 municipalities)} \\
+\quad $\text{consol30}$ & 0.3746 & 0.3555 & 0 & 0.2858 & 1.000 & 17.7\% \\
+\quad $\text{pipe}$ & 0.3055 & 0.3251 & 0 & 0.1813 & 1.000 & 16.3\% \\
+\bottomrule
+\end{tabular}}
+
+\vspace{2pt}
+\footnotesize\raggedright
+The last column is the share of observations at exactly zero, and it is the column that matters for what follows: the zero share is a property of the threshold, not of the climate, and it is what makes the yearly weights move when the indicator is changed. The three day-count rows and CDD20 are measured over the observed grain-filling period; MET26, the agronomic standard, is the daily mean in excess of 26\,°C accumulated over the 20 days following heading, so its window is fixed rather than observed. $\text{consol30}$ and $\text{pipe}$ are measured once, in the 2010 Census of Agriculture and Forestry, and are therefore reported over the 209 municipalities rather than the 4{,}584 municipality-years; weighted by the unbalanced panel the mean of $\text{consol30}$ is 0.3671, and that is the evaluation point used in §6 and §7.
+\end{table}
+
 
 
 

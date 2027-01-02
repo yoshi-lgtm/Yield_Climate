@@ -259,7 +259,7 @@ def fig_geometry():
 
 
 # =====================================================================
-# 図4（§6.2.1）年ごとの重みと寄与
+# 図4（§6.2.1）年ごとの暑さ・重み・寄与
 # =====================================================================
 def fig_weights():
     rows = [r for r in read("s4_by_year.csv") if r["spec"].startswith("L.")]
@@ -271,11 +271,16 @@ def fig_weights():
     yr = [int(r["year"]) for r in d]
     w = [float(r["omega"]) for r in d]
     sh = [float(r["share"]) for r in d]
+
+    # 上段の暑さ。重みがどこから来るかを示す前提
+    hm = {int(r["year"]): float(r["obs_HD35"]) for r in read("s5_1_year_means.csv")}
+    h = [hm[t] for t in yr]
+
     MARK = (2010, 2015, 2023)
 
-    fig, (a1, a2) = plt.subplots(
-        2, 1, figsize=(5.6, 4.45), sharex=True,
-        gridspec_kw={"height_ratios": [1.0, 1.3], "hspace": 0.16},
+    fig, (a0, a1, a2) = plt.subplots(
+        3, 1, figsize=(5.6, 6.05), sharex=True,
+        gridspec_kw={"height_ratios": [0.85, 0.85, 1.15], "hspace": 0.18},
     )
 
     def bars(ax, vals):
@@ -289,46 +294,47 @@ def fig_weights():
         ax.axhline(0, color="0.35", lw=0.6, zorder=4)
         grid(ax)
 
-    # 目で縦に追う3年に薄い帯を敷く（2段をつなぐ）
-    for ax in (a1, a2):
+    # 目で縦に追う3年に薄い帯を敷く（3段をつなぐ）
+    for ax in (a0, a1, a2):
         for t in MARK:
             ax.axvspan(t - 0.5, t + 0.5, facecolor="0.93",
                        edgecolor="none", zorder=0)
 
+    bars(a0, h)
     bars(a1, w)
-    bars(a2, sh)   # share はすでに％
+    bars(a2, sh)                         # share はすでに％
 
+    a0.set_ylim(0, 11.6)
     a1.set_ylim(-0.035, 0.315)
     a2.set_ylim(-34, 96)
+    a0.set_ylabel("Exposure\n(mean days)", linespacing=1.35)
     a1.set_ylabel("Weight\n$\\omega_{D,t}$", linespacing=1.35)
     a2.set_ylabel("Contribution\n(% of the pooled value)", linespacing=1.35)
+    a0.yaxis.set_major_locator(MultipleLocator(5))
     a1.yaxis.set_major_locator(MultipleLocator(0.1))
     a2.yaxis.set_major_locator(MultipleLocator(25))
 
     for t in MARK:                       # 年だけ。数値は軸が持つ
-        a1.annotate(str(t), xy=(t, 0.307), ha="center", va="top",
+        a0.annotate(str(t), xy=(t, 11.3), ha="center", va="top",
                     fontsize=7.6, color="0.1")
 
     a2.set_xlim(1999.2, 2023.8)
     a2.xaxis.set_major_locator(MultipleLocator(5))
     a2.set_xlabel("Year")
-    a1.set_title("The reported coefficient, year by year", loc="left", fontsize=9)
+    a0.set_title("Where the reported coefficient comes from", loc="left", fontsize=9)
 
-    fig.subplots_adjust(left=0.175, right=0.985, top=0.905, bottom=0.345)
+    fig.subplots_adjust(left=0.175, right=0.985, top=0.93, bottom=0.345)
     fig.text(0.015, 0.015,
-             "A year's contribution is the product of the weight above it and that "
-             "year's coefficient, so the two\n"
-             "panels do not match: 2023 carries nearly the weight of 2010, 0.213 "
-             "against 0.273, and contributes an\n"
-             "eighth as much. Open bars are negative. Eight of the twenty-four weights "
-             "are negative, all of them\n"
-             "small; 2005 has a negative weight on a negative coefficient and so "
-             "contributes positively. The twenty-\n"
-             "four contributions sum to the main term, 78.3 per cent, not to 100: the "
-             "three contamination terms are\n"
-             "not in this figure. The size of the concentration is a dial, not a "
-             "constant: the weight on 2010 is 0.091\n"
-             "under MET26.",
+             "The top panel is the exposure the weights are built from. 2010 and 2023 are the two hot years,\n"
+             "9.7 and 9.5 days against 7.3 for the next, and they carry the two heaviest weights; the mean does\n"
+             "not order the weights exactly, since a weight depends on the spread across municipalities once\n"
+             "the other terms are projected out, not on the level. What separates 2010 from 2023 is the\n"
+             "coefficient, not the exposure. A year's contribution is the product of its weight and its\n"
+             "coefficient, so the lower two panels do not match: 2023 carries nearly the weight of 2010, 0.213\n"
+             "against 0.273, and contributes an eighth as much. Open bars are negative; eight of the twenty-\n"
+             "four weights are negative, all of them small. The contributions sum to the main term, 78.3 per\n"
+             "cent, not to 100, because the three contamination terms are not in this figure. The size of the\n"
+             "concentration is a dial, not a constant: the weight on 2010 is 0.091 under MET26.",
              **NOTE)
     fig.savefig(os.path.join(HERE, "fig_weights.pdf"))
     plt.close(fig)
