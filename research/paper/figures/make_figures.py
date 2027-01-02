@@ -258,6 +258,93 @@ def fig_geometry():
     return "fig_geometry.pdf"
 
 
+# =====================================================================
+# 図4（§6.2.1）重みの集中と 2010年の寄与
+# =====================================================================
+def fig_weights():
+    rows = [r for r in read("s4_by_year.csv") if r["spec"].startswith("L.")]
+    by = {}
+    for r in rows:                       # 同じ年が複数行あるので年で畳む
+        by[r["year"]] = r
+    d = sorted(by.values(), key=lambda r: r["year"])
+
+    w = [float(r["omega"]) for r in d]
+    b = [float(r["delta"]) * 100 for r in d]
+    sh = [float(r["share"]) for r in d]
+    yr = [r["year"] for r in d]
+
+    fig, ax = plt.subplots(figsize=(5.3, 3.75))
+
+    # 寄与が負になる二象限を薄く敷く（重みと係数の符号が食い違う側）
+    lim_w = (-0.075, 0.315)
+    lim_b = (-0.88, 0.62)
+    ax.add_patch(plt.Rectangle((lim_w[0], 0), -lim_w[0], lim_b[1],
+                               facecolor="0.94", edgecolor="none", zorder=0))
+    ax.add_patch(plt.Rectangle((0, lim_b[0]), lim_w[1], -lim_b[0],
+                               facecolor="0.94", edgecolor="none", zorder=0))
+
+    for x, y, sv in zip(w, b, sh):
+        size = 14 + 3.1 * abs(sv)
+        if sv >= 0:
+            ax.scatter([x], [y], s=size, facecolor="0.25", edgecolor="0.25",
+                       linewidth=0.6, zorder=3)
+        else:
+            ax.scatter([x], [y], s=size, facecolor="white", edgecolor="0.25",
+                       linewidth=0.8, zorder=3)
+
+    ax.axvline(0, color="0.35", lw=0.6)
+    ax.axhline(0, color="0.35", lw=0.6)
+
+    mark = {"2010": (-9, -7), "2015": (10, -2), "2023": (-7, -8),
+            "2012": (0, 9), "2011": (9, 6), "2005": (-7, -7)}
+    for x, y, sv, t in zip(w, b, sh, yr):
+        if t in mark:
+            ax.annotate("%s  %s%%" % (t, signed(sv, 1)),
+                        xy=(x, y), xytext=mark[t], textcoords="offset points",
+                        fontsize=7.6, color="0.1",
+                        ha="right" if mark[t][0] < 0 else ("center" if mark[t][0] == 0 else "left"))
+
+    ax.set_xlim(*lim_w)
+    ax.set_ylim(*lim_b)
+    grid(ax)
+    ax.set_xlabel("Weight on the year, $\\omega_{D,t}$")
+    ax.set_ylabel("Year coefficient, $\\hat{\\delta}_t$\n(% of yield per day, per unit of $c$)",
+                  linespacing=1.3)
+    ax.set_title("What each year contributes to the pooled coefficient",
+                 loc="left", fontsize=9)
+
+    handles = [
+        plt.Line2D([], [], ls="", marker="o", markersize=4.6,
+                   markerfacecolor="0.25", markeredgecolor="0.25",
+                   label="adds to the pooled value"),
+        plt.Line2D([], [], ls="", marker="o", markersize=4.6,
+                   markerfacecolor="white", markeredgecolor="0.25",
+                   label="subtracts from it"),
+    ]
+    ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=7.4,
+              handletextpad=0.4, borderpad=0.2)
+
+    fig.subplots_adjust(left=0.155, right=0.985, top=0.905, bottom=0.355)
+    fig.text(0.015, 0.015,
+             "Marker area is the size of the contribution; the labels give it as a "
+             "share of the pooled value.\n"
+             "A year's contribution is the product of the two axes, so neither settles "
+             "it alone: 2023 carries\n"
+             "nearly the weight of 2010, 0.213 against 0.273, and contributes an eighth "
+             "as much, while 2015\n"
+             "carries a twentieth of the weight and subtracts 27.2 per cent. Eight of the "
+             "twenty-four weights\n"
+             "are negative; in the shaded quadrants the two signs disagree, so 2005 adds "
+             "to the total with a\n"
+             "negative weight. The shares sum to the main term, 78.3 per cent. The size of "
+             "the concentration\n"
+             "is a dial, not a constant: the weight on 2010 is 0.091 under MET26.",
+             **NOTE)
+    fig.savefig(os.path.join(HERE, "fig_weights.pdf"))
+    plt.close(fig)
+    return "fig_weights.pdf"
+
+
 if __name__ == "__main__":
-    for f in (fig_funcform(), fig_quartile(), fig_geometry()):
+    for f in (fig_funcform(), fig_quartile(), fig_geometry(), fig_weights()):
         print("wrote", f)
