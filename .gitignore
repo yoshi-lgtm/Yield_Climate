@@ -84,3 +84,16 @@ REPO_CLEANUP.md
 # LaTeX 生成ファイル（biber）
 *.bcf
 *.run.xml
+
+# 図の実体と、その入力だけは追跡する
+# 上の *.pdf は LaTeX の生成物を外すための規則で、図はそれに巻き込まれていた。
+# *.csv も同じで、output/ の262ファイルは外したままにしつつ、図が読む7本だけ戻す。
+# これが無いと make_figures.py が存在しないファイルを指すことになる。
+!/research/paper/figures/*.pdf
+!/research/model/output/t30_curve.csv
+!/research/model/output/t30_support.csv
+!/research/model/output/t31_quartile.csv
+!/research/model/output/t31_quartile_def.csv
+!/research/model/output/t32_rise.csv
+!/research/model/output/t32_stuck.csv
+!/research/model/output/s4_by_year.csv
